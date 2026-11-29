@@ -120,3 +120,42 @@ def test_uploaded_intraday_dataset_resolves_into_research_observations(monkeypat
     research = dataset_resolver.resolve_research_dataset(saved[0])
     assert not research.empty
     assert {"return", "realized_volatility", "target", "target_timestamp"}.issubset(research.columns)
+
+
+
+def test_daily_upload_pairs_with_matching_intraday_upload(monkeypatch, tmp_path):
+    saved = []
+    monkeypatch.setattr(datasets_api.storage, "save_dataset", saved.append)
+    monkeypatch.setattr(datasets_api.storage, "list_datasets", lambda: saved)
+    monkeypatch.setattr(datasets_api, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(dataset_resolver, "UPLOAD_DIR", tmp_path)
+
+    daily_rows = ["timestamp,asset_id,open,high,low,close,volume"]
+    intraday_rows = ["timestamp,asset_id,open,high,low,close,volume"]
+    sessions = [
+        ("2025-01-02", 100.0),
+        ("2025-01-03", 101.0),
+        ("2025-01-06", 102.0),
+    ]
+    for day, close in sessions:
+        daily_rows.append(f"{day}T00:00:00Z,NIFTY,{close},{close + 1},{close - 1},{close},1000")
+        intraday_rows.append(f"{day}T09:15:00Z,NIFTY,{close},{close + 0.5},{close - 0.5},{close},400")
+        intraday_rows.append(f"{day}T09:20:00Z,NIFTY,{close},{close + 1},{close - 0.5},{close + 0.5},600")
+
+    with TestClient(app) as client:
+        daily_response = client.post(
+            "/datasets/upload",
+            data={"name": "nifty-daily", "frequency": "daily"},
+            files={"file": ("daily.csv", ("\n".join(daily_rows) + "\n").encode(), "text/csv")},
+        )
+        intraday_response = client.post(
+            "/datasets/upload",
+            data={"name": "nifty-intraday", "frequency": "intraday"},
+            files={"file": ("intraday.csv", ("\n".join(intraday_rows) + "\n").encode(), "text/csv")},
+        )
+
+    assert daily_response.status_code == 201
+    assert intraday_response.status_code == 201
+    research = dataset_resolver.resolve_research_dataset(saved[0])
+    assert not research.empty
+    assert research["realized_volatility"].notna().all()
