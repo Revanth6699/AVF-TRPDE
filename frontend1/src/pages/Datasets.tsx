@@ -52,6 +52,8 @@ export default function Datasets() {
   const [validating, setValidating] = useState<string | null>(null);
   const [uploadName, setUploadName] = useState("");
   const [uploadFrequency, setUploadFrequency] = useState("intraday");
+  const [uploadSourceFormat, setUploadSourceFormat] = useState("canonical");
+  const [uploadSymbol, setUploadSymbol] = useState("");
   const [uploadToken, setUploadToken] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -100,7 +102,7 @@ export default function Datasets() {
       setUploading(true);
       setUploadError("");
       setUploadMessage("");
-      const response = await uploadDataset(uploadFile, uploadName.trim(), uploadFrequency, uploadToken);
+      const response = await uploadDataset(uploadFile, uploadName.trim(), uploadFrequency, uploadToken, uploadSourceFormat, uploadSymbol);
       const listItem: DatasetListItem = {
         name: response.name,
         source: response.source,
@@ -115,6 +117,7 @@ export default function Datasets() {
       setDatasets((current) => [...current.filter((item) => item.name !== listItem.name), listItem]);
       setUploadMessage(`Uploaded ${response.row_count.toLocaleString()} rows across ${response.assets.length} assets.`);
       setUploadName("");
+      setUploadSymbol("");
       setUploadFile(null);
       const input = document.getElementById("dataset-upload-file") as HTMLInputElement | null;
       if (input) input.value = "";
@@ -214,6 +217,8 @@ export default function Datasets() {
         </div>
         <form className="dataset-upload-form" onSubmit={(event) => void handleUpload(event)}>
           <label className="form-field"><span>Dataset name</span><input value={uploadName} onChange={(event) => setUploadName(event.target.value)} placeholder="e.g. NIFTY50 daily" maxLength={120} required /></label>
+          <label className="form-field"><span>Input format</span><select value={uploadSourceFormat} onChange={(event) => setUploadSourceFormat(event.target.value)}><option value="canonical">Canonical OHLCV CSV/Parquet</option><option value="binance_vision_spot_klines">Binance Vision spot klines (raw CSV)</option></select></label>
+          {uploadSourceFormat === "binance_vision_spot_klines" && <label className="form-field"><span>Binance symbol</span><input value={uploadSymbol} onChange={(event) => setUploadSymbol(event.target.value.toUpperCase())} placeholder="BTCUSDT" required /></label>}
           <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="intraday">Intraday (recommended)</option><option value="daily">Daily (requires intraday history)</option><option value="5min">5-minute</option><option value="1h">Hourly (1h)</option></select></label>
           <label className="form-field"><span>Upload access token</span><input type="password" value={uploadToken} onChange={(event) => setUploadToken(event.target.value)} placeholder="Paste Render upload token" autoComplete="off" required /></label>
           <label className="form-field dataset-file-field"><span>Market data file</span><input id="dataset-upload-file" type="file" accept=".csv,.parquet,.pq" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} required /></label>
@@ -221,7 +226,7 @@ export default function Datasets() {
         </form>
         {uploadError && <div className="inline-error"><AlertCircle size={16} /><span>{uploadError}</span></div>}
         {uploadMessage && <div className="inline-success"><CheckCircle2 size={16} /><span>{uploadMessage}</span></div>}
-        <p className="dataset-upload-note">Required columns must use the normalized names shown above. The access token is checked by the backend and is not saved in the browser. Files are currently stored on the backend instance; persistent storage is still pending configuration.</p>
+        <p className="dataset-upload-note">Canonical files must use timestamp, asset_id, open, high, low, close and volume. Binance Vision files use the documented 12-column headerless layout; timestamp units are detected from epoch magnitude. The original Binance bytes are retained separately from the derived canonical file. The access token is not saved in the browser. Backend file storage is ephemeral on the current Render free instance.</p>
       </section>
 
       <section className="dataset-stat-grid">
