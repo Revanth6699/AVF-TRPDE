@@ -13,6 +13,7 @@ import {
   createDataset,
   getDatasets,
   validateDataset,
+  uploadDataset,
 } from "../api/datasets";
 import type {
   DatasetListItem,
@@ -49,6 +50,12 @@ export default function Datasets() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [validating, setValidating] = useState<string | null>(null);
+  const [uploadName, setUploadName] = useState("");
+  const [uploadFrequency, setUploadFrequency] = useState("daily");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadMessage, setUploadMessage] = useState("");
 
   async function loadDatasets(showRefresh = false) {
     try {
@@ -81,6 +88,41 @@ export default function Datasets() {
 
   const registeredAssets = datasets.reduce((total, dataset) => total + dataset.asset_count, 0);
   const validatedCount = datasets.filter((dataset) => validation[datasetKey(dataset)]?.valid).length;
+
+  async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!uploadFile) {
+      setUploadError("Choose a CSV or Parquet file first.");
+      return;
+    }
+    try {
+      setUploading(true);
+      setUploadError("");
+      setUploadMessage("");
+      const response = await uploadDataset(uploadFile, uploadName.trim(), uploadFrequency);
+      const listItem: DatasetListItem = {
+        name: response.name,
+        source: response.source,
+        frequency: response.frequency,
+        asset_count: response.assets.length,
+        assets: response.assets,
+        row_count: response.row_count,
+        start_timestamp: response.start_timestamp,
+        end_timestamp: response.end_timestamp,
+        fingerprint: response.fingerprint,
+      };
+      setDatasets((current) => [...current.filter((item) => item.name !== listItem.name), listItem]);
+      setUploadMessage(`Uploaded ${response.row_count.toLocaleString()} rows across ${response.assets.length} assets.`);
+      setUploadName("");
+      setUploadFile(null);
+      const input = document.getElementById("dataset-upload-file") as HTMLInputElement | null;
+      if (input) input.value = "";
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Dataset upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function handleValidate(dataset: DatasetListItem) {
     const key = datasetKey(dataset);
@@ -163,6 +205,22 @@ export default function Datasets() {
           </button>
         </div>
       </header>
+
+      <section className="dataset-upload-panel surface">
+        <div className="dataset-upload-heading">
+          <div><div className="page-eyebrow">Direct ingestion</div><h2>Upload market data</h2><p>Upload a CSV or Parquet file with timestamp, asset_id, open, high, low, close and volume columns.</p></div>
+          <span className="frequency-badge">25 MB maximum</span>
+        </div>
+        <form className="dataset-upload-form" onSubmit={(event) => void handleUpload(event)}>
+          <label className="form-field"><span>Dataset name</span><input value={uploadName} onChange={(event) => setUploadName(event.target.value)} placeholder="e.g. NIFTY50 daily" maxLength={120} required /></label>
+          <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="daily">Daily</option><option value="intraday">Intraday</option><option value="5min">5-minute</option><option value="hourly">Hourly</option></select></label>
+          <label className="form-field dataset-file-field"><span>Market data file</span><input id="dataset-upload-file" type="file" accept=".csv,.parquet,.pq" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} required /></label>
+          <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
+        </form>
+        {uploadError && <div className="inline-error"><AlertCircle size={16} /><span>{uploadError}</span></div>}
+        {uploadMessage && <div className="inline-success"><CheckCircle2 size={16} /><span>{uploadMessage}</span></div>}
+        <p className="dataset-upload-note">Required columns must use the normalized names shown above. Uploads are currently stored on the backend instance; persistent object storage is still pending configuration.</p>
+      </section>
 
       <section className="dataset-stat-grid">
         <StatCard label="Registered datasets" value={datasets.length} icon={<Database size={17} />} />
