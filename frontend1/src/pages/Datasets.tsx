@@ -5,38 +5,25 @@ import {
   Plus,
   RefreshCw,
   Search,
-  X,
   AlertCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
-  createDataset,
   getDatasets,
   validateDataset,
   uploadDataset,
 } from "../api/datasets";
 import type {
   DatasetListItem,
-  DatasetRequest,
 } from "../types/api";
 
-type DatasetForm = DatasetRequest;
 type ValidationState = {
   valid: boolean;
   errors: string[];
   warnings: string[];
 };
 
-const emptyForm: DatasetForm = {
-  name: "",
-  source: "",
-  frequency: "",
-  assets: [],
-  start_timestamp: "",
-  end_timestamp: "",
-  row_count: 0,
-  fingerprint: "",
-};
+
 
 export default function Datasets() {
   const [datasets, setDatasets] = useState<DatasetListItem[]>([]);
@@ -45,10 +32,6 @@ export default function Datasets() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState<DatasetForm>(emptyForm);
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState("");
   const [validating, setValidating] = useState<string | null>(null);
   const [uploadName, setUploadName] = useState("");
   const [uploadFrequency, setUploadFrequency] = useState("intraday");
@@ -150,48 +133,6 @@ export default function Datasets() {
     }
   }
 
-  async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    try {
-      setCreating(true);
-      setCreateError("");
-      const payload: DatasetRequest = {
-        ...form,
-        assets: form.assets.map((asset) => asset.trim()).filter(Boolean),
-        row_count: Number(form.row_count),
-      };
-      const response = await createDataset(payload);
-      const listItem: DatasetListItem = {
-        name: response.name,
-        source: response.source,
-        frequency: response.frequency,
-        asset_count: response.assets.length,
-        assets: response.assets,
-        row_count: response.row_count,
-        start_timestamp: response.start_timestamp,
-        end_timestamp: response.end_timestamp,
-        fingerprint: response.fingerprint,
-      };
-      setDatasets((current) => [...current, listItem]);
-      setForm(emptyForm);
-      setShowCreate(false);
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "Unable to register the dataset.");
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  function updateForm<K extends keyof DatasetForm>(field: K, value: DatasetForm[K]) {
-    setForm((current) => ({ ...current, [field]: value }));
-  }
-
-  function openCreateModal() {
-    setCreateError("");
-    setForm(emptyForm);
-    setShowCreate(true);
-  }
-
   return (
     <section className="page datasets-page">
       <header className="module-header">
@@ -203,9 +144,6 @@ export default function Datasets() {
         <div className="module-header-actions">
           <button className="secondary-button" type="button" onClick={() => void loadDatasets(true)} disabled={loading || refreshing}>
             <RefreshCw size={15} className={refreshing ? "spin-icon" : ""} /> Refresh
-          </button>
-          <button className="primary-button" type="button" onClick={openCreateModal}>
-            <Plus size={16} /> Register dataset
           </button>
         </div>
       </header>
@@ -245,7 +183,7 @@ export default function Datasets() {
         </div>
 
         {loading ? <DatasetLoading /> : filteredDatasets.length === 0 ? (
-          <DatasetEmpty hasSearch={Boolean(search.trim())} onCreate={openCreateModal} />
+          <DatasetEmpty hasSearch={Boolean(search.trim())} />
         ) : (
           <div className="dataset-table-wrapper">
             <table className="dataset-table">
@@ -275,28 +213,7 @@ export default function Datasets() {
         )}
       </section>
 
-      {showCreate && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreate(false); }}>
-          <div className="dataset-modal">
-            <div className="modal-header"><div><div className="page-eyebrow">Dataset metadata</div><h2>Register Dataset Metadata</h2><p>Enter the metadata for an existing research dataset. This information is used to register it with the AVF-TRPDE research pipeline.</p></div><button className="modal-close" type="button" onClick={() => setShowCreate(false)} aria-label="Close"><X size={17} /></button></div>
-            <form onSubmit={handleCreate}>
-              <div className="form-grid">
-                <FormField label="Dataset name" value={form.name} onChange={(value) => updateForm("name", value)} placeholder="e.g. NIFTY50" required />
-                <FormField label="Source" value={form.source} onChange={(value) => updateForm("source", value)} placeholder="e.g. Alpha Vantage" required />
-                <FormField label="Frequency" value={form.frequency} onChange={(value) => updateForm("frequency", value)} placeholder="e.g. daily" required />
-                <FormField label="Assets / Symbols" value={form.assets.join(", ")} onChange={(value) => updateForm("assets", value.split(",").map((asset) => asset.trim()).filter(Boolean))} placeholder="e.g. NIFTY50, SPY" required />
-                <FormField label="Start timestamp" type="datetime-local" value={toDateInputValue(form.start_timestamp)} onChange={(value) => updateForm("start_timestamp", value ? new Date(value).toISOString() : "")} required />
-                <FormField label="End timestamp" type="datetime-local" value={toDateInputValue(form.end_timestamp)} onChange={(value) => updateForm("end_timestamp", value ? new Date(value).toISOString() : "")} required />
-                <FormField label="Dataset row count" type="number" value={String(form.row_count)} onChange={(value) => updateForm("row_count", Number(value))} min="0" required />
-                <FormField label="Dataset fingerprint" value={form.fingerprint} onChange={(value) => updateForm("fingerprint", value)} placeholder="Dataset fingerprint" required />
-              </div>
-              <div className="metadata-note"><Database size={15} /><span>These fields describe the dataset being registered. The current backend stores the metadata you provide and does not automatically derive these values from a dataset file.</span></div>
-              {createError && <div className="form-error"><AlertCircle size={15} />{createError}</div>}
-              <div className="modal-footer"><button className="secondary-button" type="button" onClick={() => setShowCreate(false)} disabled={creating}>Cancel</button><button className="primary-button" type="submit" disabled={creating}>{creating ? <><RefreshCw size={15} className="spin-icon" /> Registering...</> : <><Plus size={15} /> Register metadata</>}</button></div>
-            </form>
-          </div>
-        </div>
-      )}
+
     </section>
   );
 }
@@ -314,12 +231,8 @@ function StatCard({ label, value, icon, tone = "default" }: { label: string; val
 
 function DatasetLoading() { return <div className="dataset-loading">{[1,2,3,4].map((item) => <div className="dataset-skeleton-row" key={item}><span /><span /><span /><span /><span /></div>)}</div>; }
 
-function DatasetEmpty({ hasSearch, onCreate }: { hasSearch: boolean; onCreate: () => void }) {
-  return <div className="dataset-empty"><div className="dataset-empty-icon"><Database size={23} /></div><h2>{hasSearch ? "No matching datasets" : "No datasets registered"}</h2><p>{hasSearch ? "Try a different dataset, source or fingerprint search." : "Register research dataset metadata to make it available to the AVF-TRPDE pipeline."}</p>{!hasSearch && <button className="primary-button" type="button" onClick={onCreate}><Plus size={15} /> Register first dataset</button>}</div>;
-}
-
-function FormField({ label, value, onChange, placeholder, type = "text", min, required = false }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; min?: string; required?: boolean }) {
-  return <label className="form-field"><span>{label}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} min={min} required={required} /></label>;
+function DatasetEmpty({ hasSearch }: { hasSearch: boolean }) {
+  return <div className="dataset-empty"><div className="dataset-empty-icon"><Database size={23} /></div><h2>{hasSearch ? "No matching datasets" : "No datasets uploaded"}</h2><p>{hasSearch ? "Try a different dataset, source or fingerprint search." : "Upload a canonical OHLCV file or a raw Binance Vision spot-kline CSV using the ingestion panel above. Metadata-only registration is intentionally not offered in the research workspace."}</p></div>;
 }
 
 function formatDate(value: string | null) {
