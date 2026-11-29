@@ -125,7 +125,9 @@ async def upload_dataset(
     stored_suffix = ".parquet" if suffix in {".parquet", ".pq"} else ".csv"
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     stored_path = UPLOAD_DIR / f"{fingerprint}{stored_suffix}"
-    stored_path.write_bytes(payload)
+    file_preexisted = stored_path.exists()
+    if not file_preexisted:
+        stored_path.write_bytes(payload)
 
     record = {
         "name": name.strip(),
@@ -141,9 +143,13 @@ async def upload_dataset(
     try:
         storage.save_dataset(record)
     except RecordExistsError as exc:
-        if stored_path.exists():
+        if not file_preexisted and stored_path.exists():
             stored_path.unlink()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception:
+        if not file_preexisted and stored_path.exists():
+            stored_path.unlink()
+        raise
 
     return _dataset_response(record)
 
