@@ -21,6 +21,7 @@ class DatasetResolutionError(RuntimeError):
 OHLCV_COLUMNS = ("open", "high", "low", "close", "volume")
 DAILY_INTERVALS = {"daily": "1day", "day": "1day", "1d": "1day", "1day": "1day"}
 INTRADAY_INTERVALS = {"intraday": "5min", "5m": "5min", "5min": "5min"}
+INTRADAY_FREQUENCIES = set(INTRADAY_INTERVALS) | {"1min", "15min", "30min", "45min", "1h", "2h", "4h", "8h"}
 UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
 
 
@@ -192,7 +193,7 @@ def _load_intraday_dataset(
         requested_name = parameters.get("intraday_dataset_name")
         candidates = [
             item for item in storage.list_datasets()
-            if str(item.get("frequency", "")).strip().lower() in INTRADAY_INTERVALS
+            if str(item.get("frequency", "")).strip().lower() in INTRADAY_FREQUENCIES
             and tuple(sorted(str(asset).strip().upper() for asset in item.get("assets", [])))
             == tuple(sorted(assets))
         ]
@@ -400,7 +401,7 @@ def resolve_research_dataset(
     raw = _load_raw_dataset(dataset, parameters=effective_parameters)
 
     frequency = str(dataset.get("frequency", "daily")).strip().lower()
-    if frequency in INTRADAY_INTERVALS or frequency in {"1min", "15min", "30min", "45min", "1h", "2h", "4h", "8h"}:
+    if frequency in INTRADAY_FREQUENCIES:
         return prepare_research_dataset(raw)
 
     intraday = _load_intraday_dataset(dataset, parameters=effective_parameters)
