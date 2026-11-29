@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
@@ -91,6 +92,7 @@ async def upload_dataset(
 
     invalid = dataframe["timestamp"].isna() | dataframe["asset_id"].isna() | dataframe["asset_id"].eq("")
     invalid |= dataframe[numeric_columns].isna().any(axis=1)
+    invalid |= ~np.isfinite(dataframe[numeric_columns].to_numpy(dtype=float)).all(axis=1)
     if invalid.any():
         raise HTTPException(
             status_code=422,
