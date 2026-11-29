@@ -68,3 +68,21 @@ def test_upload_rejects_duplicate_asset_timestamps(monkeypatch, tmp_path):
 
     assert response.status_code == 422
     assert "duplicate" in response.json()["detail"].lower()
+
+
+def test_cors_allows_production_and_vercel_preview_origins():
+    with TestClient(app) as client:
+        for origin in (
+            "https://avf-trpde.vercel.app",
+            "https://avf-trpde-git-feature-preview-revanth6699.vercel.app",
+        ):
+            response = client.options(
+                "/datasets/upload",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == origin
