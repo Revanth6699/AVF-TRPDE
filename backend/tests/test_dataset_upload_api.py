@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import hashlib
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.api.v1 import datasets as datasets_api
 from backend.app.main import app
 from backend.app.research.integration import dataset_resolver
+
+
+@pytest.fixture(autouse=True)
+def configure_test_upload_token(monkeypatch):
+    monkeypatch.setattr(datasets_api, "DATASET_UPLOAD_TOKEN", "test-token")
 
 
 def test_upload_registers_valid_csv_dataset(monkeypatch, tmp_path):
@@ -24,6 +30,7 @@ def test_upload_registers_valid_csv_dataset(monkeypatch, tmp_path):
     with TestClient(app) as client:
         response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "test-market-data", "frequency": "daily"},
             files={"file": ("market.csv", csv, "text/csv")},
         )
@@ -147,11 +154,13 @@ def test_daily_upload_pairs_with_matching_intraday_upload(monkeypatch, tmp_path)
     with TestClient(app) as client:
         daily_response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "nifty-daily", "frequency": "daily"},
             files={"file": ("daily.csv", ("\n".join(daily_rows) + "\n").encode(), "text/csv")},
         )
         intraday_response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "nifty-intraday", "frequency": "intraday"},
             files={"file": ("intraday.csv", ("\n".join(intraday_rows) + "\n").encode(), "text/csv")},
         )
@@ -188,3 +197,26 @@ def test_duplicate_registration_does_not_delete_existing_uploaded_file(monkeypat
 
     assert response.status_code == 409
     assert existing_file.read_bytes() == csv
+
+
+
+def test_upload_requires_configured_server_token(monkeypatch):
+    monkeypatch.setattr(datasets_api, "DATASET_UPLOAD_TOKEN", "")
+    with TestClient(app) as client:
+        response = client.post(
+            "/datasets/upload",
+            data={"name": "blocked", "frequency": "intraday"},
+            files={"file": ("market.csv", b"timestamp,asset_id,open,high,low,close,volume\n", "text/csv")},
+        )
+    assert response.status_code == 503
+
+
+def test_upload_rejects_invalid_access_token(monkeypatch):
+    with TestClient(app) as client:
+        response = client.post(
+            "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "wrong-token"},
+            data={"name": "blocked", "frequency": "intraday"},
+            files={"file": ("market.csv", b"timestamp,asset_id,open,high,low,close,volume\n", "text/csv")},
+        )
+    assert response.status_code == 401
