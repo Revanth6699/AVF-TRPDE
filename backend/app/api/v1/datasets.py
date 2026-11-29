@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import io
 import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
 
 from backend.app.schemas.dataset import (
     DatasetListItem,
@@ -24,6 +25,7 @@ from backend.app.storage import (
 
 
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_DATASET_UPLOAD_MB", "25")) * 1024 * 1024
+DATASET_UPLOAD_TOKEN = os.getenv("DATASET_UPLOAD_TOKEN", "").strip()
 UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
 REQUIRED_COLUMNS = {"timestamp", "asset_id", "open", "high", "low", "close", "volume"}
 
@@ -42,8 +44,21 @@ async def upload_dataset(
     name: str = Form(..., min_length=1, max_length=120),
     frequency: str = Form(..., min_length=1, max_length=40),
     file: UploadFile = File(...),
+    x_dataset_upload_token: str | None = Header(default=None),
 ) -> DatasetResponse:
     """Upload and register a CSV or Parquet OHLCV dataset."""
+    if not DATASET_UPLOAD_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Dataset uploads are disabled until DATASET_UPLOAD_TOKEN is configured.",
+        )
+    if not x_dataset_upload_token or not hmac.compare_digest(
+        x_dataset_upload_token, DATASET_UPLOAD_TOKEN
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="A valid dataset upload token is required.",
+        )
     filename = (file.filename or "").lower()
     suffix = Path(filename).suffix
     if suffix not in {".csv", ".parquet", ".pq"}:
