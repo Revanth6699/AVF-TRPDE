@@ -194,7 +194,7 @@ export default function Datasets() {
         <div>
           <div className="page-eyebrow">Research data layer</div>
           <h1>Datasets</h1>
-          <p className="page-description">Register dataset metadata and verify its source, frequency and asset identifiers. This endpoint does not inspect the underlying market-data rows.</p>
+          <p className="page-description">Upload normalized CSV/Parquet market data or register an external source. Uploaded rows are checked for OHLCV integrity; metadata-only registrations do not inspect file contents.</p>
         </div>
         <div className="module-header-actions">
           <button className="secondary-button" type="button" onClick={() => void loadDatasets(true)} disabled={loading || refreshing}>
@@ -213,7 +213,7 @@ export default function Datasets() {
         </div>
         <form className="dataset-upload-form" onSubmit={(event) => void handleUpload(event)}>
           <label className="form-field"><span>Dataset name</span><input value={uploadName} onChange={(event) => setUploadName(event.target.value)} placeholder="e.g. NIFTY50 daily" maxLength={120} required /></label>
-          <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="intraday">Intraday (recommended)</option><option value="daily">Daily (requires intraday history)</option><option value="5min">5-minute</option><option value="hourly">Hourly</option></select></label>
+          <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="intraday">Intraday (recommended)</option><option value="daily">Daily (requires intraday history)</option><option value="5min">5-minute</option><option value="1h">Hourly (1h)</option></select></label>
           <label className="form-field dataset-file-field"><span>Market data file</span><input id="dataset-upload-file" type="file" accept=".csv,.parquet,.pq" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} required /></label>
           <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
         </form>
