@@ -151,7 +151,7 @@ td { font-size:11px; }
 .dataset-upload-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
 .dataset-upload-heading h2 { margin: 4px 0 6px; font-size: 18px; font-weight: 650; }
 .dataset-upload-heading p, .dataset-upload-note { margin: 0; color: var(--muted, #77736b); font-size: 13px; line-height: 1.55; }
-.dataset-upload-form { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, .7fr) minmax(220px, 1.4fr) auto; align-items: end; gap: 12px; }
+.dataset-upload-form { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, .7fr) minmax(180px, 1fr) minmax(220px, 1.4fr) auto; align-items: end; gap: 12px; }
 .dataset-upload-form .form-field { min-width: 0; }
 .dataset-upload-form input, .dataset-upload-form select { width: 100%; min-width: 0; }
 .dataset-file-field input { padding: 8px; font-size: 12px; }
