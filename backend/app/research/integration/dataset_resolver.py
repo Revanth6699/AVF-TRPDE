@@ -11,6 +11,7 @@ from backend.app.data.loaders.csv import load_csv
 from backend.app.data.loaders.parquet import load_parquet
 from backend.app.data.loaders.twelve_data import load_twelve_data
 from backend.app.research.volatility.realized import compute_realized_volatility
+from backend.app.storage import storage
 
 
 class DatasetResolutionError(RuntimeError):
@@ -187,6 +188,35 @@ def _load_intraday_dataset(
     path_value = parameters.get("intraday_path")
     if path_value:
         frame = _load_file(path_value)
+    elif str(dataset.get("source", "")).strip().lower() in {"csv", "parquet"}:
+        requested_name = parameters.get("intraday_dataset_name")
+        candidates = [
+            item for item in storage.list_datasets()
+            if str(item.get("frequency", "")).strip().lower() in INTRADAY_INTERVALS
+            and tuple(sorted(str(asset).strip().upper() for asset in item.get("assets", [])))
+            == tuple(sorted(assets))
+        ]
+        if requested_name:
+            candidates = [item for item in candidates if item.get("name") == requested_name]
+        if len(candidates) != 1:
+            if not candidates:
+                raise DatasetResolutionError(
+                    "Daily CSV/Parquet input requires one registered intraday dataset "
+                    "with the same assets. Upload the intraday file or set parameters.intraday_path."
+                )
+            raise DatasetResolutionError(
+                "More than one matching intraday dataset is registered. "
+                "Set parameters.intraday_dataset_name to select one."
+            )
+        intraday_dataset = candidates[0]
+        intraday_source = str(intraday_dataset.get("source", "")).strip().lower()
+        intraday_suffix = ".parquet" if intraday_source == "parquet" else ".csv"
+        intraday_path = UPLOAD_DIR / f"{intraday_dataset.get('fingerprint')}{intraday_suffix}"
+        if not intraday_path.is_file():
+            raise DatasetResolutionError(
+                f"Uploaded intraday file for dataset '{intraday_dataset.get('name')}' is not available on this backend instance."
+            )
+        frame = _load_file(intraday_path)
     elif str(dataset.get("source", "")).strip().lower() in {"twelve_data", "twelvedata", "twelve-data"}:
         if not parameters.get("intraday_start_timestamp"):
             raise DatasetResolutionError(
