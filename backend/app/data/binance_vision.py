@@ -4,6 +4,7 @@ from io import BytesIO
 import re
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 
@@ -82,7 +83,7 @@ def parse_binance_vision_klines(payload: bytes, symbol: str) -> tuple[pd.DataFra
     numeric = source[numeric_columns].apply(pd.to_numeric, errors="coerce")
     if numeric.isna().any().any():
         raise BinanceVisionAdapterError("Binance kline data contains missing or non-numeric source values.")
-    if not __import__("numpy").isfinite(numeric.to_numpy(dtype=float)).all():
+    if not np.isfinite(numeric.to_numpy(dtype=float)).all():
         raise BinanceVisionAdapterError("Binance kline data contains non-finite numeric values.")
 
     timestamps = pd.to_datetime(numeric["open_time"], unit=unit, utc=True, errors="coerce")
