@@ -606,7 +606,7 @@ export default function Portfolios() {
                       onChange={(event) =>
                         setForm((current) => ({
                           ...current,
-                          strategy: event.target.value,
+                          strategy: event.target.value as PortfolioStrategy,
                         }))
                       }
                     >
