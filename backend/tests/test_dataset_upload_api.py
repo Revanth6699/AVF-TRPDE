@@ -93,7 +93,7 @@ def test_cors_allows_production_and_vercel_preview_origins():
                 headers={
                     "Origin": origin,
                     "Access-Control-Request-Method": "POST",
-                    "Access-Control-Request-Headers": "content-type",
+                    "Access-Control-Request-Headers": "content-type,x-dataset-upload-token",
                 },
             )
             assert response.status_code == 200
