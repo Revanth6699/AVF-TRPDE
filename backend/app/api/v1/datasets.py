@@ -27,6 +27,11 @@ UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
 REQUIRED_COLUMNS = {"timestamp", "asset_id", "open", "high", "low", "close", "volume"}
 
 
+router = APIRouter(
+    prefix="/datasets",
+    tags=["datasets"],
+)
+
 @router.post(
     "/upload",
     response_model=DatasetResponse,
@@ -125,12 +130,6 @@ async def upload_dataset(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return _dataset_response(record)
-
-
-router = APIRouter(
-    prefix="/datasets",
-    tags=["datasets"],
-)
 
 
 def _validate_date_range(
