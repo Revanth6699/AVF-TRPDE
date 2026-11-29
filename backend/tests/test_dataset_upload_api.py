@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+
 from fastapi.testclient import TestClient
 
 from backend.app.api.v1 import datasets as datasets_api
@@ -159,3 +161,30 @@ def test_daily_upload_pairs_with_matching_intraday_upload(monkeypatch, tmp_path)
     research = dataset_resolver.resolve_research_dataset(saved[0])
     assert not research.empty
     assert research["realized_volatility"].notna().all()
+
+
+
+def test_duplicate_registration_does_not_delete_existing_uploaded_file(monkeypatch, tmp_path):
+    csv = (
+        "timestamp,asset_id,open,high,low,close,volume\n"
+        "2025-01-02T09:15:00Z,NIFTY,100,105,99,103,1200\n"
+    ).encode()
+    fingerprint = hashlib.sha256(csv).hexdigest()
+    existing_file = tmp_path / f"{fingerprint}.csv"
+    existing_file.write_bytes(csv)
+
+    def reject_duplicate(_record):
+        raise datasets_api.RecordExistsError("Dataset already exists.")
+
+    monkeypatch.setattr(datasets_api.storage, "save_dataset", reject_duplicate)
+    monkeypatch.setattr(datasets_api, "UPLOAD_DIR", tmp_path)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/datasets/upload",
+            data={"name": "existing-dataset", "frequency": "intraday"},
+            files={"file": ("market.csv", csv, "text/csv")},
+        )
+
+    assert response.status_code == 409
+    assert existing_file.read_bytes() == csv
