@@ -52,6 +52,7 @@ export default function Datasets() {
   const [validating, setValidating] = useState<string | null>(null);
   const [uploadName, setUploadName] = useState("");
   const [uploadFrequency, setUploadFrequency] = useState("intraday");
+  const [uploadToken, setUploadToken] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
@@ -99,7 +100,7 @@ export default function Datasets() {
       setUploading(true);
       setUploadError("");
       setUploadMessage("");
-      const response = await uploadDataset(uploadFile, uploadName.trim(), uploadFrequency);
+      const response = await uploadDataset(uploadFile, uploadName.trim(), uploadFrequency, uploadToken);
       const listItem: DatasetListItem = {
         name: response.name,
         source: response.source,
@@ -214,12 +215,13 @@ export default function Datasets() {
         <form className="dataset-upload-form" onSubmit={(event) => void handleUpload(event)}>
           <label className="form-field"><span>Dataset name</span><input value={uploadName} onChange={(event) => setUploadName(event.target.value)} placeholder="e.g. NIFTY50 daily" maxLength={120} required /></label>
           <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="intraday">Intraday (recommended)</option><option value="daily">Daily (requires intraday history)</option><option value="5min">5-minute</option><option value="1h">Hourly (1h)</option></select></label>
+          <label className="form-field"><span>Upload access token</span><input type="password" value={uploadToken} onChange={(event) => setUploadToken(event.target.value)} placeholder="Paste Render upload token" autoComplete="off" required /></label>
           <label className="form-field dataset-file-field"><span>Market data file</span><input id="dataset-upload-file" type="file" accept=".csv,.parquet,.pq" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} required /></label>
-          <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
+          <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim() || !uploadToken.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
         </form>
         {uploadError && <div className="inline-error"><AlertCircle size={16} /><span>{uploadError}</span></div>}
         {uploadMessage && <div className="inline-success"><CheckCircle2 size={16} /><span>{uploadMessage}</span></div>}
-        <p className="dataset-upload-note">Required columns must use the normalized names shown above. Uploads are currently stored on the backend instance; persistent object storage is still pending configuration.</p>
+        <p className="dataset-upload-note">Required columns must use the normalized names shown above. The access token is checked by the backend and is not saved in the browser. Files are currently stored on the backend instance; persistent storage is still pending configuration.</p>
       </section>
 
       <section className="dataset-stat-grid">
