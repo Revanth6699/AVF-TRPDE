@@ -136,8 +136,15 @@ def _load_raw_dataset(
 
     if source in {"csv", "parquet"}:
         path_value = parameters.get("path") or parameters.get("data_path") or parameters.get("file_path")
+        if not path_value and dataset.get("fingerprint"):
+            suffix = ".parquet" if source == "parquet" else ".csv"
+            uploaded_path = Path(__file__).resolve().parents[4] / "data" / "uploads" / f"{dataset['fingerprint']}{suffix}"
+            if uploaded_path.is_file():
+                path_value = uploaded_path
         if not path_value:
-            raise DatasetResolutionError(f"Dataset source '{source}' requires parameters.path.")
+            raise DatasetResolutionError(
+                f"Dataset source '{source}' requires an uploaded file or parameters.path."
+            )
         dataframe = _load_file(path_value)
     elif source in {"twelve_data", "twelvedata", "twelve-data"}:
         interval = _normalize_interval(str(dataset.get("frequency", "daily")), parameters)
