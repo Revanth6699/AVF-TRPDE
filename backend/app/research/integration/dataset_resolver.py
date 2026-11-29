@@ -20,6 +20,7 @@ class DatasetResolutionError(RuntimeError):
 OHLCV_COLUMNS = ("open", "high", "low", "close", "volume")
 DAILY_INTERVALS = {"daily": "1day", "day": "1day", "1d": "1day", "1day": "1day"}
 INTRADAY_INTERVALS = {"intraday": "5min", "5m": "5min", "5min": "5min"}
+UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
 
 
 def _parse_datetime(value: Any) -> pd.Timestamp:
@@ -138,7 +139,7 @@ def _load_raw_dataset(
         path_value = parameters.get("path") or parameters.get("data_path") or parameters.get("file_path")
         if not path_value and dataset.get("fingerprint"):
             suffix = ".parquet" if source == "parquet" else ".csv"
-            uploaded_path = Path(__file__).resolve().parents[4] / "data" / "uploads" / f"{dataset['fingerprint']}{suffix}"
+            uploaded_path = UPLOAD_DIR / f"{dataset['fingerprint']}{suffix}"
             if uploaded_path.is_file():
                 path_value = uploaded_path
         if not path_value:
