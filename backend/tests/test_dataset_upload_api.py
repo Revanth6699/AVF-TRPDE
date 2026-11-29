@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
