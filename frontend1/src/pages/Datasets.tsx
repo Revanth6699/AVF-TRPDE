@@ -139,7 +139,7 @@ export default function Datasets() {
         <div>
           <div className="page-eyebrow">Research data layer</div>
           <h1>Datasets</h1>
-          <p className="page-description">Upload normalized CSV/Parquet market data or register an external source. Uploaded rows are checked for OHLCV integrity; metadata-only registrations do not inspect file contents.</p>
+          <p className="page-description">Upload a real market-data file to create a usable dataset. Metadata-only registration is not exposed in this workspace.</p>
         </div>
         <div className="module-header-actions">
           <button className="secondary-button" type="button" onClick={() => void loadDatasets(true)} disabled={loading || refreshing}>
@@ -150,7 +150,7 @@ export default function Datasets() {
 
       <section className="dataset-upload-panel surface">
         <div className="dataset-upload-heading">
-          <div><div className="page-eyebrow">Direct ingestion</div><h2>Upload market data</h2><p>Upload normalized CSV or Parquet OHLCV data. For volatility research, use intraday bars; daily-only data needs a separate intraday history.</p></div>
+          <div><div className="page-eyebrow">Direct ingestion</div><h2>Upload market data</h2><p>Upload canonical OHLCV CSV/Parquet data or raw Binance Vision spot-kline CSV. Intraday bars are recommended for realized-volatility research; daily-only data needs matching intraday history.</p></div>
           <span className="frequency-badge">25 MB maximum</span>
         </div>
         <form className="dataset-upload-form" onSubmit={(event) => void handleUpload(event)}>
@@ -242,10 +242,3 @@ function formatDate(value: string | null) {
   return new Intl.DateTimeFormat("en-IN", { year: "numeric", month: "short", day: "2-digit" }).format(date);
 }
 
-function toDateInputValue(value: string) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
