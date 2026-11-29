@@ -46,6 +46,7 @@ export async function uploadDataset(
   file: File,
   name: string,
   frequency: string,
+  uploadToken: string,
 ): Promise<DatasetResponse> {
   const form = new FormData();
   form.append("file", file);
@@ -54,6 +55,7 @@ export async function uploadDataset(
   const response = await apiClient.post<DatasetResponse>(
     "/datasets/upload",
     form,
+    { headers: { "X-Dataset-Upload-Token": uploadToken } },
   );
   return response.data;
 }
