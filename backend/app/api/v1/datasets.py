@@ -3,13 +3,16 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
 
+from backend.app.data.binance_vision import BinanceVisionAdapterError, parse_binance_vision_klines
 from backend.app.schemas.dataset import (
     DatasetListItem,
     DatasetListResponse,
@@ -27,6 +30,7 @@ from backend.app.storage import (
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_DATASET_UPLOAD_MB", "25")) * 1024 * 1024
 DATASET_UPLOAD_TOKEN = os.getenv("DATASET_UPLOAD_TOKEN", "").strip()
 UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
+RAW_UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "raw"
 REQUIRED_COLUMNS = {"timestamp", "asset_id", "open", "high", "low", "close", "volume"}
 
 
@@ -44,9 +48,11 @@ async def upload_dataset(
     name: str = Form(..., min_length=1, max_length=120),
     frequency: str = Form(..., min_length=1, max_length=40),
     file: UploadFile = File(...),
+    source_format: str = Form(default="canonical"),
+    symbol: str | None = Form(default=None),
     x_dataset_upload_token: str | None = Header(default=None),
 ) -> DatasetResponse:
-    """Upload and register a CSV or Parquet OHLCV dataset."""
+    """Upload canonical OHLCV data or adapt a raw Binance Vision spot kline CSV."""
     if not DATASET_UPLOAD_TOKEN:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -77,17 +83,28 @@ async def upload_dataset(
             detail=f"File exceeds the {limit_mb} MB upload limit.",
         )
 
-    try:
-        dataframe = (
-            pd.read_csv(io.BytesIO(payload))
-            if suffix == ".csv"
-            else pd.read_parquet(io.BytesIO(payload))
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unable to read the uploaded {suffix[1:].upper()} file: {exc}",
-        ) from exc
+    if source_format not in {"canonical", "binance_vision_spot_klines"}:
+        raise HTTPException(status_code=422, detail="source_format must be canonical or binance_vision_spot_klines.")
+    if source_format == "binance_vision_spot_klines":
+        if suffix != ".csv":
+            raise HTTPException(status_code=415, detail="Binance Vision kline input must be a CSV file.")
+        try:
+            dataframe, source_metadata = parse_binance_vision_klines(payload, symbol or "")
+        except BinanceVisionAdapterError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    else:
+        try:
+            dataframe = (
+                pd.read_csv(io.BytesIO(payload))
+                if suffix == ".csv"
+                else pd.read_parquet(io.BytesIO(payload))
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unable to read the uploaded {suffix[1:].upper()} file: {exc}",
+            ) from exc
+        source_metadata = None
 
     missing = sorted(REQUIRED_COLUMNS.difference(dataframe.columns))
     if missing:
@@ -137,16 +154,38 @@ async def upload_dataset(
     assets = sorted(dataframe["asset_id"].unique().tolist())
     start_timestamp = dataframe["timestamp"].min().to_pydatetime()
     end_timestamp = dataframe["timestamp"].max().to_pydatetime()
-    stored_suffix = ".parquet" if suffix in {".parquet", ".pq"} else ".csv"
+    stored_suffix = ".parquet" if source_format == "canonical" and suffix in {".parquet", ".pq"} else ".csv"
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     stored_path = UPLOAD_DIR / f"{fingerprint}{stored_suffix}"
     file_preexisted = stored_path.exists()
+    raw_path = None
+    metadata_path = None
     if not file_preexisted:
-        stored_path.write_bytes(payload)
+        if source_format == "binance_vision_spot_klines":
+            stored_path.write_bytes(dataframe.to_csv(index=False).encode("utf-8"))
+            RAW_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            raw_path = RAW_UPLOAD_DIR / f"{fingerprint}.source.csv"
+            metadata_path = RAW_UPLOAD_DIR / f"{fingerprint}.metadata.json"
+            raw_path.write_bytes(payload)
+            sidecar = {
+                **(source_metadata or {}),
+                "original_filename": file.filename,
+                "sha256": fingerprint,
+                "source_bytes": len(payload),
+                "uploaded_at": datetime.now(timezone.utc).isoformat(),
+            }
+            metadata_path.write_text(json.dumps(sidecar, indent=2), encoding="utf-8")
+        else:
+            stored_path.write_bytes(payload)
 
+    dataset_source = (
+        "binance_vision"
+        if source_format == "binance_vision_spot_klines"
+        else ("parquet" if stored_suffix == ".parquet" else "csv")
+    )
     record = {
         "name": name.strip(),
-        "source": "parquet" if stored_suffix == ".parquet" else "csv",
+        "source": dataset_source,
         "frequency": frequency.strip(),
         "assets": assets,
         "start_timestamp": start_timestamp,
@@ -158,12 +197,16 @@ async def upload_dataset(
     try:
         storage.save_dataset(record)
     except RecordExistsError as exc:
-        if not file_preexisted and stored_path.exists():
-            stored_path.unlink()
+        if not file_preexisted:
+            for path in (stored_path, raw_path, metadata_path):
+                if path is not None and path.exists():
+                    path.unlink()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
-        if not file_preexisted and stored_path.exists():
-            stored_path.unlink()
+        if not file_preexisted:
+            for path in (stored_path, raw_path, metadata_path):
+                if path is not None and path.exists():
+                    path.unlink()
         raise
 
     return _dataset_response(record)
