@@ -98,6 +98,20 @@ async def upload_dataset(
             status_code=422,
             detail=f"Dataset contains {int(invalid.sum())} invalid row(s). Check timestamps, asset_id and OHLCV values.",
         )
+
+    price_columns = ["open", "high", "low", "close"]
+    invalid_prices = (dataframe[price_columns] <= 0).any(axis=1)
+    invalid_prices |= dataframe["high"] < dataframe[["open", "close", "low"]].max(axis=1)
+    invalid_prices |= dataframe["low"] > dataframe[["open", "close"]].min(axis=1)
+    invalid_prices |= dataframe["volume"] < 0
+    if invalid_prices.any():
+        raise HTTPException(
+            status_code=422,
+            detail=f"Dataset contains {int(invalid_prices.sum())} invalid OHLC price-range or negative-volume row(s).",
+        )
+
+    if not name.strip():
+        raise HTTPException(status_code=422, detail="Dataset name cannot be blank.")
     if dataframe.duplicated(["asset_id", "timestamp"]).any():
         raise HTTPException(
             status_code=422,
