@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.api.v1 import datasets as datasets_api
 from backend.app.main import app
+from backend.app.research.integration import dataset_resolver
 
 
 def test_upload_registers_valid_csv_dataset(monkeypatch, tmp_path):
@@ -86,3 +87,36 @@ def test_cors_allows_production_and_vercel_preview_origins():
             )
             assert response.status_code == 200
             assert response.headers["access-control-allow-origin"] == origin
+
+
+
+def test_uploaded_intraday_dataset_resolves_into_research_observations(monkeypatch, tmp_path):
+    saved = []
+    monkeypatch.setattr(datasets_api.storage, "save_dataset", saved.append)
+    monkeypatch.setattr(datasets_api, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(dataset_resolver, "UPLOAD_DIR", tmp_path)
+
+    rows = ["timestamp,asset_id,open,high,low,close,volume"]
+    prices = [
+        ("2025-01-02T09:15:00Z", 100.0),
+        ("2025-01-02T09:20:00Z", 101.0),
+        ("2025-01-03T09:15:00Z", 101.0),
+        ("2025-01-03T09:20:00Z", 102.0),
+        ("2025-01-06T09:15:00Z", 102.0),
+        ("2025-01-06T09:20:00Z", 101.5),
+    ]
+    for timestamp, close in prices:
+        rows.append(f"{timestamp},NIFTY,{close},{close + 1},{close - 1},{close},1000")
+    csv = ("\n".join(rows) + "\n").encode()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/datasets/upload",
+            data={"name": "intraday-research", "frequency": "intraday"},
+            files={"file": ("intraday.csv", csv, "text/csv")},
+        )
+
+    assert response.status_code == 201
+    research = dataset_resolver.resolve_research_dataset(saved[0])
+    assert not research.empty
+    assert {"return", "realized_volatility", "target", "target_timestamp"}.issubset(research.columns)
