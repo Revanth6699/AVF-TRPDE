@@ -25,7 +25,7 @@ The pair asset_id + timestamp must be unique. Rows are sorted deterministically 
 - Twelve Data loading exists in the backend and requires its provider configuration.
 - Daily bars are not a substitute for intraday bars when constructing intraday realized-volatility targets. The current research resolver may require a matching intraday dataset for daily price inputs.
 
-Metadata registration through POST /datasets stores a dataset description. It does not upload a file, download market observations or prove that a data source is accessible.
+Metadata registration through POST /datasets stores a dataset description. It does not upload a file, download market observations or prove that a data source is accessible. POST /datasets/validate currently compares registered metadata fields; it does not re-read or independently validate the stored file. File-level checks occur during upload and research-time resolution.
 
 ## Binance Vision adapter coverage
 
