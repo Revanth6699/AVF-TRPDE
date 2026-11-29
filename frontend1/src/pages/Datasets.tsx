@@ -16,6 +16,7 @@ import {
 import type {
   DatasetListItem,
 } from "../types/api";
+import "../dataset-upload-responsive.css";
 
 type ValidationState = {
   valid: boolean;
@@ -160,7 +161,8 @@ export default function Datasets() {
           <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="intraday">Intraday (recommended)</option><option value="daily">Daily (requires intraday history)</option><option value="5min">5-minute</option><option value="1h">Hourly (1h)</option></select></label>
           <label className="form-field"><span>Upload access token</span><input type="password" value={uploadToken} onChange={(event) => setUploadToken(event.target.value)} placeholder="Paste Render upload token" autoComplete="off" required /></label>
           <label className="form-field dataset-file-field"><span>Market data file</span><input id="dataset-upload-file" type="file" accept=".csv,.parquet,.pq" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} required /></label>
-          <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim() || !uploadToken.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
+          <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim() || !uploadToken.trim()} aria-disabled={uploading || !uploadFile || !uploadName.trim() || !uploadToken.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
+          {(!uploadFile || !uploadName.trim() || !uploadToken.trim()) && <p className="dataset-upload-requirement">To enable upload, provide a dataset name, your Render upload access token, and a market-data file.</p>}
         </form>
         {uploadError && <div className="inline-error"><AlertCircle size={16} /><span>{uploadError}</span></div>}
         {uploadMessage && <div className="inline-success"><CheckCircle2 size={16} /><span>{uploadMessage}</span></div>}
