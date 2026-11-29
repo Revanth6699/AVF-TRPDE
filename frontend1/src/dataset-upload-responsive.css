@@ -1,0 +1,81 @@
+/* Responsive dataset ingestion controls */
+.datasets-page { min-width: 0; }
+.dataset-upload-panel { width: 100%; min-width: 0; }
+.dataset-upload-heading > div { min-width: 0; flex: 1 1 auto; }
+.dataset-upload-heading p { max-width: 78ch; }
+.dataset-upload-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px;
+  width: 100%;
+}
+.dataset-upload-form .form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+}
+.dataset-upload-form .form-field > span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+.dataset-upload-form input,
+.dataset-upload-form select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 11px;
+}
+.dataset-upload-form .dataset-file-field { grid-column: span 2; }
+.dataset-upload-form .dataset-file-field input {
+  min-height: 42px;
+  padding: 7px;
+  max-width: 100%;
+}
+.dataset-upload-form .primary-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 190px;
+  min-height: 44px;
+  padding: 0 20px;
+  white-space: nowrap;
+}
+.dataset-upload-form .primary-button:disabled {
+  cursor: not-allowed;
+  opacity: .52;
+  filter: grayscale(.15);
+}
+.dataset-upload-requirement {
+  grid-column: 1 / -1;
+  margin: -5px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.dataset-upload-note { overflow-wrap: anywhere; }
+.dataset-table-wrapper { width: 100%; overflow-x: auto; }
+.dataset-table { min-width: 980px; }
+
+@media (max-width: 1050px) {
+  .dataset-upload-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dataset-upload-form .dataset-file-field { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .dataset-upload-panel { padding: 16px; }
+  .dataset-upload-heading { flex-direction: column; gap: 12px; }
+  .dataset-upload-form { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .dataset-upload-form .form-field,
+  .dataset-upload-form .dataset-file-field,
+  .dataset-upload-form .primary-button,
+  .dataset-upload-requirement { grid-column: 1; }
+  .dataset-upload-form .primary-button { width: 100%; }
+  .dataset-upload-note { font-size: 10px; }
+}
