@@ -51,7 +51,7 @@ export default function Datasets() {
   const [createError, setCreateError] = useState("");
   const [validating, setValidating] = useState<string | null>(null);
   const [uploadName, setUploadName] = useState("");
-  const [uploadFrequency, setUploadFrequency] = useState("daily");
+  const [uploadFrequency, setUploadFrequency] = useState("intraday");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
@@ -208,12 +208,12 @@ export default function Datasets() {
 
       <section className="dataset-upload-panel surface">
         <div className="dataset-upload-heading">
-          <div><div className="page-eyebrow">Direct ingestion</div><h2>Upload market data</h2><p>Upload a CSV or Parquet file with timestamp, asset_id, open, high, low, close and volume columns.</p></div>
+          <div><div className="page-eyebrow">Direct ingestion</div><h2>Upload market data</h2><p>Upload normalized CSV or Parquet OHLCV data. For volatility research, use intraday bars; daily-only data needs a separate intraday history.</p></div>
           <span className="frequency-badge">25 MB maximum</span>
         </div>
         <form className="dataset-upload-form" onSubmit={(event) => void handleUpload(event)}>
           <label className="form-field"><span>Dataset name</span><input value={uploadName} onChange={(event) => setUploadName(event.target.value)} placeholder="e.g. NIFTY50 daily" maxLength={120} required /></label>
-          <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="daily">Daily</option><option value="intraday">Intraday</option><option value="5min">5-minute</option><option value="hourly">Hourly</option></select></label>
+          <label className="form-field"><span>Frequency</span><select value={uploadFrequency} onChange={(event) => setUploadFrequency(event.target.value)}><option value="intraday">Intraday (recommended)</option><option value="daily">Daily (requires intraday history)</option><option value="5min">5-minute</option><option value="hourly">Hourly</option></select></label>
           <label className="form-field dataset-file-field"><span>Market data file</span><input id="dataset-upload-file" type="file" accept=".csv,.parquet,.pq" onChange={(event) => setUploadFile(event.target.files?.[0] ?? null)} required /></label>
           <button className="primary-button" type="submit" disabled={uploading || !uploadFile || !uploadName.trim()}>{uploading ? <><RefreshCw size={15} className="spin-icon" /> Uploading</> : <><Plus size={15} /> Upload dataset</>}</button>
         </form>
