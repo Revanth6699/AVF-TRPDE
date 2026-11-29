@@ -53,6 +53,7 @@ def test_upload_rejects_missing_required_columns(monkeypatch, tmp_path):
     with TestClient(app) as client:
         response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "invalid-data", "frequency": "daily"},
             files={"file": ("invalid.csv", csv, "text/csv")},
         )
@@ -72,6 +73,7 @@ def test_upload_rejects_duplicate_asset_timestamps(monkeypatch, tmp_path):
     with TestClient(app) as client:
         response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "duplicate-data", "frequency": "daily"},
             files={"file": ("duplicate.csv", csv, "text/csv")},
         )
@@ -121,6 +123,7 @@ def test_uploaded_intraday_dataset_resolves_into_research_observations(monkeypat
     with TestClient(app) as client:
         response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "intraday-research", "frequency": "intraday"},
             files={"file": ("intraday.csv", csv, "text/csv")},
         )
@@ -191,6 +194,7 @@ def test_duplicate_registration_does_not_delete_existing_uploaded_file(monkeypat
     with TestClient(app) as client:
         response = client.post(
             "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
             data={"name": "existing-dataset", "frequency": "intraday"},
             files={"file": ("market.csv", csv, "text/csv")},
         )
