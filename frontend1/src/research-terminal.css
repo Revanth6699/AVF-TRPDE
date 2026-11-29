@@ -144,3 +144,19 @@ td { font-size:11px; }
 @media(max-width:900px) { .app-content { margin-left:0; }.sidebar { position:relative;width:100%;height:auto; }.sidebar-nav { display:flex;gap:20px;overflow-x:auto;padding:12px; }.nav-section { min-width:max-content; }.nav-section+.nav-section { margin-top:0; }.sidebar-bottom { display:none; }.topbar { left:0; }.page { padding:25px 20px 48px; } }
 @media(max-width:650px) { .page { padding:20px 14px 38px; }.terminal-kpis { grid-template-columns:1fr 1fr; }.terminal-kpi { padding:12px; }.terminal-workbench-row { grid-template-columns:34px 1fr 22px;gap:9px;padding:12px; }.terminal-workbench-detail,.terminal-workbench-tag { display:none; }.terminal-heading h1 { font-size:29px; }.topbar { padding:0 14px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms!important;transition-duration:.01ms!important; } }
+
+
+/* Dataset ingestion */
+.dataset-upload-panel { padding: 22px; margin-bottom: 22px; }
+.dataset-upload-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+.dataset-upload-heading h2 { margin: 4px 0 6px; font-size: 18px; font-weight: 650; }
+.dataset-upload-heading p, .dataset-upload-note { margin: 0; color: var(--muted, #77736b); font-size: 13px; line-height: 1.55; }
+.dataset-upload-form { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(130px, .7fr) minmax(180px, 1fr) minmax(220px, 1.4fr) auto; align-items: end; gap: 12px; }
+.dataset-upload-form .form-field { min-width: 0; }
+.dataset-upload-form input, .dataset-upload-form select { width: 100%; min-width: 0; }
+.dataset-file-field input { padding: 8px; font-size: 12px; }
+.dataset-upload-form .primary-button { white-space: nowrap; height: 40px; }
+.dataset-upload-note { margin-top: 12px; font-size: 11px; }
+.inline-success { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #276b4a; font-size: 13px; }
+@media (max-width: 900px) { .dataset-upload-form { grid-template-columns: 1fr 1fr; } .dataset-upload-form .dataset-file-field { grid-column: 1 / -1; } }
+@media (max-width: 560px) { .dataset-upload-heading { flex-direction: column; } .dataset-upload-form { grid-template-columns: 1fr; } .dataset-upload-form .dataset-file-field { grid-column: auto; } }

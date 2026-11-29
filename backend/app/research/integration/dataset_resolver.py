@@ -11,6 +11,7 @@ from backend.app.data.loaders.csv import load_csv
 from backend.app.data.loaders.parquet import load_parquet
 from backend.app.data.loaders.twelve_data import load_twelve_data
 from backend.app.research.volatility.realized import compute_realized_volatility
+from backend.app.storage import storage
 
 
 class DatasetResolutionError(RuntimeError):
@@ -20,6 +21,8 @@ class DatasetResolutionError(RuntimeError):
 OHLCV_COLUMNS = ("open", "high", "low", "close", "volume")
 DAILY_INTERVALS = {"daily": "1day", "day": "1day", "1d": "1day", "1day": "1day"}
 INTRADAY_INTERVALS = {"intraday": "5min", "5m": "5min", "5min": "5min"}
+INTRADAY_FREQUENCIES = set(INTRADAY_INTERVALS) | {"1min", "15min", "30min", "45min", "1h", "2h", "4h", "8h"}
+UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
 
 
 def _parse_datetime(value: Any) -> pd.Timestamp:
@@ -136,8 +139,15 @@ def _load_raw_dataset(
 
     if source in {"csv", "parquet"}:
         path_value = parameters.get("path") or parameters.get("data_path") or parameters.get("file_path")
+        if not path_value and dataset.get("fingerprint"):
+            suffix = ".parquet" if source == "parquet" else ".csv"
+            uploaded_path = UPLOAD_DIR / f"{dataset['fingerprint']}{suffix}"
+            if uploaded_path.is_file():
+                path_value = uploaded_path
         if not path_value:
-            raise DatasetResolutionError(f"Dataset source '{source}' requires parameters.path.")
+            raise DatasetResolutionError(
+                f"Dataset source '{source}' requires an uploaded file or parameters.path."
+            )
         dataframe = _load_file(path_value)
     elif source in {"twelve_data", "twelvedata", "twelve-data"}:
         interval = _normalize_interval(str(dataset.get("frequency", "daily")), parameters)
@@ -179,6 +189,35 @@ def _load_intraday_dataset(
     path_value = parameters.get("intraday_path")
     if path_value:
         frame = _load_file(path_value)
+    elif str(dataset.get("source", "")).strip().lower() in {"csv", "parquet"}:
+        requested_name = parameters.get("intraday_dataset_name")
+        candidates = [
+            item for item in storage.list_datasets()
+            if str(item.get("frequency", "")).strip().lower() in INTRADAY_FREQUENCIES
+            and tuple(sorted(str(asset).strip().upper() for asset in item.get("assets", [])))
+            == tuple(sorted(assets))
+        ]
+        if requested_name:
+            candidates = [item for item in candidates if item.get("name") == requested_name]
+        if len(candidates) != 1:
+            if not candidates:
+                raise DatasetResolutionError(
+                    "Daily CSV/Parquet input requires one registered intraday dataset "
+                    "with the same assets. Upload the intraday file or set parameters.intraday_path."
+                )
+            raise DatasetResolutionError(
+                "More than one matching intraday dataset is registered. "
+                "Set parameters.intraday_dataset_name to select one."
+            )
+        intraday_dataset = candidates[0]
+        intraday_source = str(intraday_dataset.get("source", "")).strip().lower()
+        intraday_suffix = ".parquet" if intraday_source == "parquet" else ".csv"
+        intraday_path = UPLOAD_DIR / f"{intraday_dataset.get('fingerprint')}{intraday_suffix}"
+        if not intraday_path.is_file():
+            raise DatasetResolutionError(
+                f"Uploaded intraday file for dataset '{intraday_dataset.get('name')}' is not available on this backend instance."
+            )
+        frame = _load_file(intraday_path)
     elif str(dataset.get("source", "")).strip().lower() in {"twelve_data", "twelvedata", "twelve-data"}:
         if not parameters.get("intraday_start_timestamp"):
             raise DatasetResolutionError(
@@ -362,7 +401,7 @@ def resolve_research_dataset(
     raw = _load_raw_dataset(dataset, parameters=effective_parameters)
 
     frequency = str(dataset.get("frequency", "daily")).strip().lower()
-    if frequency in INTRADAY_INTERVALS or frequency in {"1min", "15min", "30min", "45min", "1h", "2h", "4h", "8h"}:
+    if frequency in INTRADAY_FREQUENCIES:
         return prepare_research_dataset(raw)
 
     intraday = _load_intraday_dataset(dataset, parameters=effective_parameters)
