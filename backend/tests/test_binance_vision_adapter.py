@@ -12,11 +12,12 @@ from backend.app.data.binance_vision import (
 
 
 def _raw_rows(open_time: int) -> bytes:
+    step = 300_000 if open_time < 1e14 else 300_000_000
     rows = [
         [open_time, "100.0", "102.0", "99.0", "101.0", "12.5",
-         open_time + 299_999_999, "1260.0", "42", "6.0", "606.0", "0"],
-        [open_time + 300_000_000, "101.0", "103.0", "100.0", "102.0", "10.0",
-         open_time + 599_999_999, "1020.0", "38", "5.0", "510.0", "0"],
+         open_time + step - 1, "1260.0", "42", "6.0", "606.0", "0"],
+        [open_time + step, "101.0", "103.0", "100.0", "102.0", "10.0",
+         open_time + 2 * step - 1, "1020.0", "38", "5.0", "510.0", "0"],
     ]
     return ("\n".join(",".join(map(str, row)) for row in rows) + "\n").encode()
 
