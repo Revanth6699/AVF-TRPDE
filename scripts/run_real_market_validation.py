@@ -12,6 +12,8 @@ sys.path.insert(0, str(ROOT))
 DATA = ROOT / "data" / "real_market"
 OUT = ROOT / "validation_output"
 DATA.mkdir(parents=True, exist_ok=True)
+RAW_DATA = DATA / "raw"
+RAW_DATA.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)
 os.environ["AVF_REPORT_OUTPUT_DIR"] = str(ROOT / "reports" / "real_market_validation")
 COMMIT = "b57f460fab1afb82705eb813cee2ef4afb1f6848"
@@ -40,9 +42,18 @@ def canonical(frame):
         frame[col] = pd.to_numeric(frame[col], errors="coerce")
     if frame[list(required)].isna().any().any():
         raise RuntimeError("Missing or non-numeric OHLCV values detected.")
+    invalid_prices = (frame[["open", "high", "low", "close"]] <= 0).any(axis=1)
+    invalid_prices |= frame["high"] < frame[["open", "close", "low"]].max(axis=1)
+    invalid_prices |= frame["low"] > frame[["open", "close"]].min(axis=1)
+    invalid_prices |= frame["volume"] < 0
+    if invalid_prices.any():
+        raise RuntimeError(f"{int(invalid_prices.sum())} rows have invalid OHLC ranges or negative volume.")
     frame["asset_id"] = "BTCUSD"
     frame = frame[["timestamp", "asset_id", "open", "high", "low", "close", "volume"]]
-    frame = frame.sort_values("timestamp").drop_duplicates("timestamp", keep=False).reset_index(drop=True)
+    if frame["timestamp"].duplicated().any():
+        duplicate_count = int(frame["timestamp"].duplicated(keep=False).sum())
+        raise RuntimeError(f"Source contains {duplicate_count} duplicate timestamps; no rows will be silently removed.")
+    frame = frame.sort_values("timestamp").reset_index(drop=True)
     if frame.empty:
         raise RuntimeError("No valid observations after canonicalization.")
     return frame
@@ -65,10 +76,17 @@ def main():
     hourly = hourly.loc[hourly.timestamp.between(start, upper)].reset_index(drop=True)
     if len(daily) < 1500 or len(hourly) < 40000:
         raise RuntimeError(f"Insufficient overlap: {len(daily)} daily and {len(hourly)} hourly rows.")
+    daily_raw_path = RAW_DATA / "BTCUSD_bitstamp_daily_source.csv"
+    hourly_raw_path = RAW_DATA / "BTCUSD_bitstamp_hourly_source.csv.gz"
+    daily_raw_path.write_bytes(daily_bytes)
+    hourly_raw_path.write_bytes(hourly_gz)
+
     daily_path = DATA / "BTCUSD_bitstamp_daily_8y.csv"
     hourly_path = DATA / "BTCUSD_bitstamp_hourly_8y.csv"
     daily.to_csv(daily_path, index=False)
     hourly.to_csv(hourly_path, index=False)
+    daily_digest = hashlib.sha256(daily_bytes).hexdigest()
+    hourly_digest = hashlib.sha256(hourly_gz).hexdigest()
     digest = hashlib.sha256(daily_bytes + hourly_gz).hexdigest()
     start_iso, end_iso = daily.timestamp.min().isoformat(), daily.timestamp.max().isoformat()
     intraday_start, intraday_end = hourly.timestamp.min().isoformat(), hourly.timestamp.max().isoformat()
@@ -81,8 +99,8 @@ def main():
         "hourly_source_url": HOURLY_URL,
         "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_sha256": digest,
-        "daily": {"file": daily_path.name, "rows": len(daily), "start": start_iso, "end": end_iso, "frequency": "1day"},
-        "intraday": {"file": hourly_path.name, "rows": len(hourly), "start": intraday_start, "end": intraday_end, "frequency": "1h"},
+        "daily": {"source_file": str(daily_raw_path.relative_to(ROOT)), "source_sha256": daily_digest, "file": daily_path.name, "rows": len(daily), "start": start_iso, "end": end_iso, "frequency": "1day"},
+        "intraday": {"source_file": str(hourly_raw_path.relative_to(ROOT)), "source_sha256": hourly_digest, "file": hourly_path.name, "rows": len(hourly), "start": intraday_start, "end": intraday_end, "frequency": "1h"},
         "note": "Real historical BTC/USD exchange data. Single-asset validation only."
     }
     (DATA / "dataset_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
