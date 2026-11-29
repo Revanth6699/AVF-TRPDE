@@ -46,7 +46,7 @@ The canonical OHLCV format currently expected by CSV/Parquet ingestion is:
 - Each asset_id/timestamp pair must be unique.
 - Intraday observations are recommended for realized-volatility research. Daily data alone is insufficient for the current intraday realized-volatility target construction; a matching intraday dataset is required.
 
-**Important:** the upload endpoint currently expects this normalized schema. Raw Binance Vision kline CSV files are headerless and have a different 12-column layout; they are not yet a supported direct-upload format. Do not manually overwrite or discard source columns to make a raw file fit. A provider-specific adapter should retain the original file and create a traceable canonical representation. See docs/DATA_CONTRACT.md.
+**Important:** the upload endpoint currently expects this normalized schema. Raw Binance Vision spot kline CSV files are supported through the explicit Binance Vision input format and symbol fields. The adapter retains the original bytes and writes a separate canonical OHLCV artifact; the raw SHA-256 and parsing metadata are stored in a sidecar. This currently covers the documented 12-column spot-kline layout, not every Binance market/export format. See docs/DATA_CONTRACT.md.
 
 Dataset metadata registration is not the same as uploading market observations. A registered record without a corresponding data file or supported provider configuration cannot be used to run an experiment. The current backend stores uploaded files on its local filesystem; the deployed free Render instance does not provide durable persistence across restarts/redeployments.
 
