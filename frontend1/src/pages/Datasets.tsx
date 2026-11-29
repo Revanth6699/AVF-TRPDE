@@ -203,7 +203,7 @@ export default function Datasets() {
                       <td><div className="date-range"><span>{formatDate(dataset.start_timestamp)}</span><span>→</span><span>{formatDate(dataset.end_timestamp)}</span></div></td>
                       <td><span className="dataset-table-fingerprint">{dataset.fingerprint || "—"}</span></td>
                       <td><StatusBadge result={result} /></td>
-                      <td><button className="table-action" type="button" onClick={() => void handleValidate(dataset)} disabled={isValidating}>{isValidating ? <><RefreshCw size={14} className="spin-icon" /> Checking</> : <><FileCheck2 size={14} /> Validate</>}</button></td>
+                      <td><button className="table-action" type="button" onClick={() => void handleValidate(dataset)} disabled={isValidating}>{isValidating ? <><RefreshCw size={14} className="spin-icon" /> Checking</> : <><FileCheck2 size={14} /> Check metadata</>}</button></td>
                     </tr>
                   );
                 })}
