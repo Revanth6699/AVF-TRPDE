@@ -169,7 +169,7 @@ export default function Datasets() {
 
       <section className="dataset-stat-grid">
         <StatCard label="Registered datasets" value={datasets.length} icon={<Database size={17} />} />
-        <StatCard label="Validated" value={validatedCount} icon={<CheckCircle2 size={17} />} tone={validatedCount > 0 ? "success" : "default"} />
+        <StatCard label="Metadata checks passed" value={validatedCount} icon={<CheckCircle2 size={17} />} tone={validatedCount > 0 ? "success" : "default"} />
         <StatCard label="Registered assets" value={registeredAssets} icon={<Database size={17} />} />
         <StatCard label="Backend state" value={error ? "Error" : loading ? "Loading" : "Connected"} icon={error ? <AlertCircle size={17} /> : <CheckCircle2 size={17} />} tone={error ? "danger" : "success"} />
       </section>
@@ -187,7 +187,7 @@ export default function Datasets() {
         ) : (
           <div className="dataset-table-wrapper">
             <table className="dataset-table">
-              <thead><tr><th>Dataset</th><th>Source</th><th>Frequency</th><th>Assets</th><th>Rows</th><th>Period</th><th>Fingerprint</th><th>Status</th><th>Action</th></tr></thead>
+              <thead><tr><th>Dataset</th><th>Source</th><th>Frequency</th><th>Assets</th><th>Rows</th><th>Period</th><th>Fingerprint</th><th>Metadata check</th><th>Action</th></tr></thead>
               <tbody>
                 {filteredDatasets.map((dataset) => {
                   const key = datasetKey(dataset);
@@ -221,8 +221,8 @@ export default function Datasets() {
 function datasetKey(dataset: DatasetListItem) { return `${dataset.name}-${dataset.fingerprint}`; }
 
 function StatusBadge({ result }: { result?: ValidationState }) {
-  if (!result) return <span className="status-badge status-neutral"><span />Not validated</span>;
-  return result.valid ? <span className="status-badge status-success"><span />Valid</span> : <span className="status-badge status-danger"><span />Invalid</span>;
+  if (!result) return <span className="status-badge status-neutral"><span />Not checked</span>;
+  return result.valid ? <span className="status-badge status-success"><span />Metadata valid</span> : <span className="status-badge status-danger"><span />Metadata mismatch</span>;
 }
 
 function StatCard({ label, value, icon, tone = "default" }: { label: string; value: string | number; icon: React.ReactNode; tone?: "default" | "success" | "danger" }) {
