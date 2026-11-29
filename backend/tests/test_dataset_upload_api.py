@@ -224,3 +224,60 @@ def test_upload_rejects_invalid_access_token(monkeypatch):
             files={"file": ("market.csv", b"timestamp,asset_id,open,high,low,close,volume\n", "text/csv")},
         )
     assert response.status_code == 401
+
+
+def test_upload_preserves_raw_binance_file_and_registers_canonical_artifact(monkeypatch, tmp_path):
+    import json
+
+    saved = []
+    monkeypatch.setattr(datasets_api.storage, "save_dataset", saved.append)
+    monkeypatch.setattr(datasets_api, "UPLOAD_DIR", tmp_path / "canonical")
+    monkeypatch.setattr(datasets_api, "RAW_UPLOAD_DIR", tmp_path / "raw")
+    monkeypatch.setattr(dataset_resolver, "UPLOAD_DIR", tmp_path / "canonical")
+
+    open_time = 1_767_225_600_000_000
+    raw = (
+        f"{open_time},100,102,99,101,12.5,{open_time + 299_999_999},1260,42,6,606,0\n"
+        f"{open_time + 300_000_000},101,103,100,102,10,{open_time + 599_999_999},1020,38,5,510,0\n"
+    ).encode()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/datasets/upload",
+            headers={"X-Dataset-Upload-Token": "test-token"},
+            data={
+                "name": "binance-btcusdt-5m",
+                "frequency": "5min",
+                "source_format": "binance_vision_spot_klines",
+                "symbol": "BTCUSDT",
+            },
+            files={"file": ("BTCUSDT-5m-2026-01.csv", raw, "text/csv")},
+        )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["source"] == "binance_vision"
+    assert body["assets"] == ["BTCUSDT"]
+    assert body["row_count"] == 2
+
+    fingerprint = body["fingerprint"]
+    raw_path = tmp_path / "raw" / f"{fingerprint}.source.csv"
+    metadata_path = tmp_path / "raw" / f"{fingerprint}.metadata.json"
+    canonical_path = tmp_path / "canonical" / f"{fingerprint}.csv"
+
+    assert raw_path.read_bytes() == raw
+    assert metadata_path.is_file()
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    assert metadata["timestamp_unit"] == "us"
+    assert metadata["sha256"] == fingerprint
+    assert metadata["symbol"] == "BTCUSDT"
+
+    canonical = pd.read_csv(canonical_path)
+    assert list(canonical.columns) == [
+        "timestamp", "asset_id", "open", "high", "low", "close", "volume"
+    ]
+    assert len(canonical) == 2
+
+    resolved = dataset_resolver._load_raw_dataset(saved[0], parameters={})
+    assert len(resolved) == 2
+    assert resolved["asset_id"].unique().tolist() == ["BTCUSDT"]
