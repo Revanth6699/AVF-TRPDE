@@ -25,19 +25,19 @@ import {
   type PortfolioRequest,
   type PortfolioResponse,
   type PortfolioComparisonResponse,
+  type PortfolioStrategy,
+  type ForecastModel,
 } from "../api/portfolios";
-
-type Strategy =
-  | "Buy & Hold"
-  | "EWMA"
-  | "GJR-GARCH"
-  | "XGBoost"
-  | "Regime-XGBoost";
 
 type PortfolioRecord = PortfolioResponse;
 
-const STRATEGIES: Strategy[] = [
-  "Buy & Hold",
+const PORTFOLIO_STRATEGIES: PortfolioStrategy[] = [
+  "static",
+  "buy_and_hold",
+  "risk_targeted",
+];
+
+const FORECAST_MODELS: ForecastModel[] = [
   "EWMA",
   "GJR-GARCH",
   "XGBoost",
@@ -47,7 +47,8 @@ const STRATEGIES: Strategy[] = [
 const EMPTY_FORM: PortfolioRequest = {
   experiment_name: "",
   dataset_name: "",
-  strategy: "EWMA",
+  strategy: "risk_targeted",
+  model: "EWMA",
   assets: [],
   start_timestamp: "",
   end_timestamp: "",
@@ -420,7 +421,7 @@ export default function Portfolios() {
                     </div>
 
                     <span className="portfolio-record-subtitle">
-                      {record.dataset_name} · {record.strategy}
+                      {record.dataset_name} · {record.strategy.replaceAll("_", " ")} · {record.model ?? "Model unavailable"}
                     </span>
 
                     <div className="portfolio-record-meta">
@@ -461,7 +462,7 @@ export default function Portfolios() {
 
                 <ContextRow
                   label="Strategy"
-                  value={selected.strategy}
+                  value={selected.strategy.replaceAll("_", " ")}
                 />
 
                 <ContextRow
@@ -605,13 +606,32 @@ export default function Portfolios() {
                       onChange={(event) =>
                         setForm((current) => ({
                           ...current,
-                          strategy: event.target.value,
+                          strategy: event.target.value as PortfolioStrategy,
                         }))
                       }
                     >
-                      {STRATEGIES.map((strategy) => (
+                      {PORTFOLIO_STRATEGIES.map((strategy) => (
                         <option key={strategy} value={strategy}>
-                          {strategy}
+                          {strategy.replaceAll("_", " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="form-field">
+                    <span>FORECAST MODEL</span>
+                    <select
+                      value={form.model}
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          model: event.target.value as ForecastModel,
+                        }))
+                      }
+                    >
+                      {FORECAST_MODELS.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
                         </option>
                       ))}
                     </select>

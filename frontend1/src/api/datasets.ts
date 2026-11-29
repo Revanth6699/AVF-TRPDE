@@ -47,11 +47,15 @@ export async function uploadDataset(
   name: string,
   frequency: string,
   uploadToken: string,
+  sourceFormat = "canonical",
+  symbol = "",
 ): Promise<DatasetResponse> {
   const form = new FormData();
   form.append("file", file);
   form.append("name", name);
   form.append("frequency", frequency);
+  form.append("source_format", sourceFormat);
+  if (symbol.trim()) form.append("symbol", symbol.trim());
   const response = await apiClient.post<DatasetResponse>(
     "/datasets/upload",
     form,

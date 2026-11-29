@@ -137,7 +137,7 @@ def _load_raw_dataset(
     if start > end:
         raise DatasetResolutionError("Dataset start timestamp is after end timestamp.")
 
-    if source in {"csv", "parquet"}:
+    if source in {"csv", "parquet", "binance_vision"}:
         path_value = parameters.get("path") or parameters.get("data_path") or parameters.get("file_path")
         if not path_value and dataset.get("fingerprint"):
             suffix = ".parquet" if source == "parquet" else ".csv"
@@ -168,7 +168,7 @@ def _load_raw_dataset(
     else:
         raise DatasetResolutionError(
             f"Unsupported dataset source '{dataset.get('source')}'. "
-            "Supported sources are: twelve_data, csv, parquet."
+            "Supported sources are: twelve_data, csv, parquet, binance_vision."
         )
 
     result = _validate_ohlcv_frame(dataframe, assets)

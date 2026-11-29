@@ -91,6 +91,11 @@ desktop.ini
 # Raw market data
 data/raw/*
 
+# Real-market validation downloads and generated outputs
+data/real_market/
+validation_output/
+reports/real_market_validation/
+
 # Intraday market data
 data/intraday/*
 

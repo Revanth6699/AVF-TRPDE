@@ -1,9 +1,13 @@
 import { apiClient } from "./client";
 
+export type PortfolioStrategy = "static" | "buy_and_hold" | "risk_targeted";
+export type ForecastModel = "EWMA" | "GJR-GARCH" | "XGBoost" | "Regime-XGBoost";
+
 export interface PortfolioRequest {
   experiment_name: string;
   dataset_name: string;
-  strategy: string;
+  strategy: PortfolioStrategy;
+  model: ForecastModel;
   assets: string[];
   start_timestamp: string;
   end_timestamp: string;
@@ -22,7 +26,8 @@ export interface PortfolioPosition {
 export interface PortfolioResponse {
   experiment_name: string;
   dataset_name: string;
-  strategy: string;
+  strategy: PortfolioStrategy;
+  model: ForecastModel | null;
   positions: PortfolioPosition[];
   observation_count: number;
   asset_count: number;
@@ -30,7 +35,8 @@ export interface PortfolioResponse {
 }
 
 export interface PortfolioComparisonItem {
-  strategy: string;
+  strategy: PortfolioStrategy;
+  model: ForecastModel;
   total_return: number;
   volatility: number;
   sharpe: number;
