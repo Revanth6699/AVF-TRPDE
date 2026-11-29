@@ -41,3 +41,20 @@ export async function getDatasets(): Promise<DatasetListResponse> {
 
   return response.data;
 }
+
+export async function uploadDataset(
+  file: File,
+  name: string,
+  frequency: string,
+): Promise<DatasetResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("name", name);
+  form.append("frequency", frequency);
+  const response = await apiClient.post<DatasetResponse>(
+    "/datasets/upload",
+    form,
+    { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  return response.data;
+}
