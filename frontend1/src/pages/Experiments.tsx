@@ -3,6 +3,7 @@ import {
   Check,  
   CircleAlert,
   FlaskConical,
+  BarChart3,
   Play,
   Plus,
   RefreshCw,
@@ -111,11 +112,13 @@ function ExperimentCard({
   selected,
   onSelect,
   onRun,
+  onViewResults,
 }: {
   experiment: ExperimentResponse;
   selected: boolean;
   onSelect: () => void;
   onRun: () => void;
+  onViewResults: () => void;
 }) {
   return (
     <article
@@ -183,14 +186,21 @@ function ExperimentCard({
           </strong>
         </div>
 
-        <button
-          type="button"
-          className="experiment-run-small"
-          onClick={onRun}
-        >
-          <Play size={14} />
-          Run
-        </button>
+        <div className="experiment-card-actions">
+          {experiment.status.toLowerCase() === "completed" && (
+            <button type="button" className="experiment-view-results" onClick={onViewResults}>
+              <BarChart3 size={14} /> Results
+            </button>
+          )}
+          <button
+            type="button"
+            className="experiment-run-small"
+            onClick={onRun}
+          >
+            <Play size={14} />
+            Run
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -211,6 +221,7 @@ export default function Experiments() {
   const [createError, setCreateError] = useState("");
 
   const [selectedNames, setSelectedNames] = useState<string[]>([]);
+  const [viewingResults, setViewingResults] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] =
     useState<ExperimentRunResponse | null>(null);
@@ -618,10 +629,48 @@ export default function Experiments() {
               onRun={() =>
                 void handleRun([experiment.name])
               }
+              onViewResults={() => setViewingResults(experiment.name)}
             />
           ))}
         </section>
       )}
+
+      {viewingResults && (() => {
+        const experiment = experiments.find((item) => item.name === viewingResults);
+        const result = experiment?.execution_result ?? {};
+        const modelResults = (result.model_results ?? {}) as Record<string, { fold_count?: number; prediction_count?: number; description?: string }>;
+        const evaluation = (result.evaluation ?? {}) as Record<string, unknown>;
+        return experiment ? (
+          <section className="experiment-results-panel" aria-live="polite">
+            <div className="experiment-results-heading">
+              <div>
+                <div className="page-eyebrow">EXECUTION OUTPUT</div>
+                <h2>{experiment.name}</h2>
+                <p>Persisted result from the latest successful experiment run.</p>
+              </div>
+              <button type="button" className="secondary-button" onClick={() => setViewingResults(null)}>Close results</button>
+            </div>
+            <div className="experiment-results-stats">
+              <div><span>Dataset</span><strong>{String(result.dataset_name ?? "—")}</strong></div>
+              <div><span>Research rows</span><strong>{Number(result.research_rows ?? 0).toLocaleString()}</strong></div>
+              <div><span>Prediction rows</span><strong>{Number(result.prediction_rows ?? 0).toLocaleString()}</strong></div>
+              <div><span>Models executed</span><strong>{Array.isArray(result.models_executed) ? result.models_executed.length : 0}</strong></div>
+            </div>
+            <div className="experiment-results-section">
+              <h3>Model execution</h3>
+              <div className="table-wrap"><table className="data-table"><thead><tr><th>Model</th><th>Walk-forward folds</th><th>Predictions</th></tr></thead><tbody>
+                {Object.entries(modelResults).map(([model, values]) => <tr key={model}><td>{model}</td><td>{values.fold_count ?? "—"}</td><td>{values.prediction_count?.toLocaleString() ?? "—"}</td></tr>)}
+              </tbody></table></div>
+            </div>
+            <div className="experiment-results-section">
+              <h3>Forecast evaluation</h3>
+              <pre className="experiment-results-json">{JSON.stringify(evaluation, null, 2)}</pre>
+            </div>
+            {result.risk_analysis && <div className="experiment-results-note"><strong>Risk analysis status:</strong> {String((result.risk_analysis as Record<string, unknown>).status ?? "unknown")} — {String((result.risk_analysis as Record<string, unknown>).reason ?? "")}</div>}
+            <details className="experiment-results-raw"><summary>Full execution result (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(result, null, 2)}</pre></details>
+          </section>
+        ) : null;
+      })()}
 
       {showCreate && (
         <div
