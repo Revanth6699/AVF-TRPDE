@@ -180,8 +180,35 @@ def main():
     })
     (OUT / "portfolio.json").write_text(json.dumps(portfolio, indent=2), encoding="utf-8")
     pd.DataFrame(portfolio["return_series"]).to_csv(OUT / "portfolio_returns_static_ewma.csv", index=False)
+    mean_variance_portfolio = call(client, "/portfolios", {
+        "experiment_name": experiment_name, "dataset_name": dataset_name, "strategy": "mean_variance", "model": "EWMA",
+        "assets": ["BTCUSD"], "start_timestamp": start_iso, "end_timestamp": end_iso,
+        "volatility_target": 0.01, "max_position": 1.0, "max_turnover": 1.0,
+        "transaction_cost": 0.0005, "covariance_window": 60, "risk_aversion": 4.0
+    })
+    (OUT / "portfolio_mean_variance.json").write_text(
+        json.dumps(mean_variance_portfolio, indent=2), encoding="utf-8"
+    )
+    pd.DataFrame(mean_variance_portfolio["return_series"]).to_csv(
+        OUT / "portfolio_returns_mean_variance_ewma.csv", index=False
+    )
+    portfolio_comparison = call(client, "/portfolios/compare", {
+        "experiment_name": experiment_name, "dataset_name": dataset_name, "strategy": "static", "model": "EWMA",
+        "assets": ["BTCUSD"], "start_timestamp": start_iso, "end_timestamp": end_iso,
+        "volatility_target": 0.01, "max_position": 1.0, "max_turnover": 1.0,
+        "transaction_cost": 0.0005, "covariance_window": 60
+    })
+    (OUT / "portfolio_comparison.json").write_text(
+        json.dumps(portfolio_comparison, indent=2), encoding="utf-8"
+    )
     stress = call(client, "/stress/run", {"experiment_name": experiment_name, "strategy": "static"})
+    mean_variance_stress = call(
+        client, "/stress/run", {"experiment_name": experiment_name, "strategy": "mean_variance"}
+    )
     (OUT / "stress.json").write_text(json.dumps(stress, indent=2), encoding="utf-8")
+    (OUT / "stress_mean_variance.json").write_text(
+        json.dumps(mean_variance_stress, indent=2), encoding="utf-8"
+    )
     report = call(client, "/reports/run", {
         "experiment_name": experiment_name, "dataset_name": dataset_name, "report_type": "real_market_validation",
         "start_timestamp": start_iso, "end_timestamp": end_iso,
