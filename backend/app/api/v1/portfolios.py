@@ -33,10 +33,10 @@ def _validate_request(request: PortfolioRequest) -> tuple[pd.Timestamp, pd.Times
     assets = [str(asset).strip().upper() for asset in request.assets]
     if any(not asset for asset in assets) or len(set(assets)) != len(assets):
         raise HTTPException(status_code=422, detail="Asset identifiers must be non-empty and unique.")
-    if request.strategy not in {"static", "buy_and_hold", "risk_targeted"}:
+    if request.strategy not in {"static", "buy_and_hold", "risk_targeted", "mean_variance"}:
         raise HTTPException(
             status_code=422,
-            detail="strategy must be one of: static, buy_and_hold, risk_targeted.",
+            detail="strategy must be one of: static, buy_and_hold, risk_targeted, mean_variance.",
         )
     if request.max_turnover <= 0:
         raise HTTPException(status_code=422, detail="max_turnover must be greater than zero.")
@@ -116,6 +116,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
             max_turnover=request.max_turnover,
             transaction_cost=request.transaction_cost,
             covariance_window=request.covariance_window,
+            risk_aversion=request.risk_aversion,
         )
     except (PortfolioExecutionError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
