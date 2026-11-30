@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 
-export type PortfolioStrategy = "static" | "buy_and_hold" | "risk_targeted";
+export type PortfolioStrategy = "static" | "buy_and_hold" | "risk_targeted" | "mean_variance";
 export type ForecastModel = "EWMA" | "GJR-GARCH" | "XGBoost" | "Regime-XGBoost";
 
 export interface PortfolioRequest {
@@ -15,6 +15,7 @@ export interface PortfolioRequest {
   max_position: number;
   max_turnover: number;
   transaction_cost: number;
+  risk_aversion: number;
 }
 
 export interface PortfolioPosition {
