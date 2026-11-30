@@ -63,6 +63,7 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
     first = SupabaseDuckDBStorage(tmp_path / "first.duckdb")
     dataset_file = b"timestamp,asset_id,open,high,low,close,volume\n"
     first.upload_dataset_file("fingerprint-1", ".csv", dataset_file)
+    first.upload_experiment_artifact("experiment-1", "metadata.json", b'{"evaluation": {}}')
     first.save_dataset({
         "name": "dataset-1", "source": "csv", "frequency": "daily",
         "assets": ["BTCUSDT"], "start_timestamp": "2026-01-01",
@@ -116,4 +117,5 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
     assert recovered_experiment["status"] == "completed"
     assert recovered_experiment["execution_result"]["prediction_rows"] == 12
     assert recovered.get_report("experiment-1", "summary")["status"] == "completed"
+    assert recovered.download_experiment_artifact("experiment-1", "metadata.json") == b'{"evaluation": {}}'
     assert recovered.materialize_dataset_file("fingerprint-1", ".csv").read_bytes() == dataset_file
