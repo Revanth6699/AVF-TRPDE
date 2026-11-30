@@ -442,12 +442,6 @@ def _validate_experiment(
             "contains duplicate metrics."
         )
 
-    if not experiment.risk_measures:
-        raise ExperimentConfigurationError(
-            f"Experiment '{experiment.name}' "
-            "must define at least one risk measure."
-        )
-
     invalid_risk_measures = [
         measure
         for measure in experiment.risk_measures
