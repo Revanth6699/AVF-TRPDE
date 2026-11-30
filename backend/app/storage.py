@@ -1324,13 +1324,22 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             if object_path:
                 remote["object_path"] = object_path
             response = self._rest("POST","avf_datasets",params={"on_conflict":"name"},
-                                  json={"name":record["name"],"record":remote,"object_path":object_path},
+                                  json={"name":record["name"],"record":json.loads(self._json_dump(remote)),"object_path":object_path},
                                   prefer="resolution=ignore-duplicates,return=representation")
             if not response.json():
                 raise RecordExistsError(f"Dataset '{record['name']}' already exists.")
             if object_path:
                 self._object_paths[str(record.get("fingerprint",""))] = object_path
-        super().save_dataset(record)
+        existing = super().get_dataset(record["name"])
+        if existing is None:
+            super().save_dataset(record)
+        else:
+            con = self._connect()
+            try:
+                con.execute("""UPDATE datasets SET source=?,frequency=?,assets=?,start_timestamp=?,end_timestamp=?,row_count=?,fingerprint=?,status=? WHERE name=?""",
+                            [record["source"],record["frequency"],self._json_dump(record["assets"]),str(record["start_timestamp"]),str(record["end_timestamp"]),record["row_count"],record["fingerprint"],record.get("status","registered"),record["name"]])
+            finally:
+                con.close()
 
     def get_dataset(self, name: str) -> dict[str, Any] | None:
         record = super().get_dataset(name)
@@ -1349,11 +1358,20 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def save_experiment(self, record: dict[str, Any]) -> None:
         if self._supabase_enabled:
             response = self._rest("POST","avf_experiments",params={"on_conflict":"name"},
-                                  json={"name":record["name"],"record":record},
+                                  json={"name":record["name"],"record":json.loads(self._json_dump(record))},
                                   prefer="resolution=ignore-duplicates,return=representation")
             if not response.json():
                 raise RecordExistsError(f"Experiment '{record['name']}' already exists.")
-        super().save_experiment(record)
+        existing = super().get_experiment(record["name"])
+        if existing is None:
+            super().save_experiment(record)
+        else:
+            con = self._connect()
+            try:
+                con.execute("""UPDATE experiments SET description=?,models=?,metrics=?,risk_measures=?,parameters=?,metadata=?,status=?,execution_result=? WHERE name=?""",
+                            [record.get("description",""),self._json_dump(record.get("models",[])),self._json_dump(record.get("metrics",[])),self._json_dump(record.get("risk_measures",[])),self._json_dump(record.get("parameters",{})),self._json_dump(record.get("metadata",{})),record.get("status","configured"),self._json_dump(record.get("execution_result",{})),record["name"]])
+            finally:
+                con.close()
 
     def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
         super().update_experiment_execution(name,status,result)
@@ -1362,7 +1380,7 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             if record is None:
                 raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
             self._rest("POST","avf_experiments",params={"on_conflict":"name"},
-                       json={"name":name,"record":record},
+                       json={"name":name,"record":json.loads(self._json_dump(record))},
                        prefer="resolution=merge-duplicates,return=minimal")
 
 
