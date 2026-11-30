@@ -640,6 +640,7 @@ export default function Experiments() {
         const result = experiment?.execution_result ?? {};
         const modelResults = (result.model_results ?? {}) as Record<string, { fold_count?: number; prediction_count?: number; description?: string }>;
         const evaluation = (result.evaluation ?? {}) as Record<string, unknown>;
+        const riskAnalysis = (result.risk_analysis ?? {}) as Record<string, unknown>;
         return experiment ? (
           <section className="experiment-results-panel" aria-live="polite">
             <div className="experiment-results-heading">
@@ -666,7 +667,7 @@ export default function Experiments() {
               <h3>Forecast evaluation</h3>
               <pre className="experiment-results-json">{JSON.stringify(evaluation, null, 2)}</pre>
             </div>
-            {result.risk_analysis && <div className="experiment-results-note"><strong>Risk analysis status:</strong> {String((result.risk_analysis as Record<string, unknown>).status ?? "unknown")} — {String((result.risk_analysis as Record<string, unknown>).reason ?? "")}</div>}
+            {Object.keys(riskAnalysis).length > 0 && <div className="experiment-results-note"><strong>Risk analysis status:</strong> {String(riskAnalysis.status ?? "unknown")} — {String(riskAnalysis.reason ?? "")}</div>}
             <details className="experiment-results-raw"><summary>Full execution result (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(result, null, 2)}</pre></details>
           </section>
         ) : null;
