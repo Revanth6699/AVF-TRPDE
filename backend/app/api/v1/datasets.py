@@ -195,7 +195,7 @@ async def upload_dataset(
         "status": "registered",
     }
     try:
-        object_path = storage.upload_dataset_file(fingerprint, stored_suffix, payload)
+        object_path = storage.upload_dataset_file(fingerprint, stored_suffix, stored_path.read_bytes())
         if object_path:
             record["object_path"] = object_path
         storage.save_dataset(record)
