@@ -9943,3 +9943,27 @@ tr:hover td { background: var(--surface-hover); }
 .experiment-results-raw pre { margin-top: 9px; }
 @media (max-width: 760px) { .experiment-results-stats { grid-template-columns: repeat(2,minmax(0,1fr)); } .experiment-results-heading { flex-direction: column; } }
 @media (max-width: 480px) { .experiment-card-actions { flex-wrap: wrap; } .experiment-results-panel { padding: 15px; } }
+
+
+/* Data-driven experiment interpretation */
+.experiment-analytics { margin-top: 20px; }
+.experiment-interpretation { padding: 17px 18px; border: 1px solid var(--accent-border); border-left: 3px solid var(--accent); border-radius: 7px; background: var(--surface); }
+.experiment-interpretation h3 { margin: 5px 0 10px; font-size: 14px; }
+.experiment-interpretation p { margin: 7px 0; color: var(--text-secondary); font-size: 11px; line-height: 1.75; }
+.experiment-interpretation p strong { color: var(--text-primary); }
+.experiment-interpretation .experiment-interpretation-caveat { padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 10px; }
+.experiment-results-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.experiment-results-title-row h3 { margin: 0 0 10px; }
+.experiment-asset-select { display: inline-flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: 10px; }
+.experiment-asset-select select { min-height: 30px; padding: 0 8px; }
+.experiment-chart-container { width: 100%; height: 320px; margin-top: 10px; padding: 10px 6px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.experiment-chart-message { padding: 18px; color: var(--text-muted); font-size: 11px; }
+.experiment-chart-message.error { color: var(--danger); }
+.experiment-section-help { margin: -3px 0 10px; color: var(--text-muted); font-size: 10px; }
+.experiment-metric-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(230px,1fr)); gap: 10px; }
+.experiment-metric-card { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 7px; }
+.experiment-metric-card > strong { font-size: 12px; }
+.experiment-metric-chart { height: 145px; margin: 7px 0; }
+.experiment-ci-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 9px; }
+.experiment-ci-row span:last-child { text-align: right; font-family: var(--font-mono); }
+@media (max-width: 620px) { .experiment-chart-container { height: 250px; } .experiment-results-title-row { align-items: flex-start; flex-direction: column; } }
