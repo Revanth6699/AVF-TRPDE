@@ -144,6 +144,11 @@ def _load_raw_dataset(
             uploaded_path = UPLOAD_DIR / f"{dataset['fingerprint']}{suffix}"
             if uploaded_path.is_file():
                 path_value = uploaded_path
+            else:
+                try:
+                    path_value = storage.materialize_dataset_file(str(dataset["fingerprint"]), suffix)
+                except Exception:
+                    path_value = None
         if not path_value:
             raise DatasetResolutionError(
                 f"Dataset source '{source}' requires an uploaded file or parameters.path."
@@ -214,9 +219,12 @@ def _load_intraday_dataset(
         intraday_suffix = ".parquet" if intraday_source == "parquet" else ".csv"
         intraday_path = UPLOAD_DIR / f"{intraday_dataset.get('fingerprint')}{intraday_suffix}"
         if not intraday_path.is_file():
-            raise DatasetResolutionError(
-                f"Uploaded intraday file for dataset '{intraday_dataset.get('name')}' is not available on this backend instance."
-            )
+            try:
+                intraday_path = storage.materialize_dataset_file(str(intraday_dataset.get("fingerprint")), intraday_suffix)
+            except Exception as exc:
+                raise DatasetResolutionError(
+                    f"Uploaded intraday file for dataset '{intraday_dataset.get('name')}' could not be retrieved from persistent storage."
+                ) from exc
         frame = _load_file(intraday_path)
     elif str(dataset.get("source", "")).strip().lower() in {"twelve_data", "twelvedata", "twelve-data"}:
         if not parameters.get("intraday_start_timestamp"):
