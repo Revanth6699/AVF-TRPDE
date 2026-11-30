@@ -9920,3 +9920,26 @@ tr:hover td { background: var(--surface-hover); }
 @media (max-width: 620px) { .forecast-form-grid, .forecast-output-metrics, .forecast-evaluation-grid { grid-template-columns: 1fr; } .forecast-scope-heading, .forecast-output-heading { align-items: flex-start; flex-direction: column; } .forecast-action-row { flex-direction: column; } .forecast-action-row button { width: 100%; } .forecast-chart-container { height: 230px; } }
 
 .route-loading { display: grid; place-items: center; min-height: 45vh; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; }
+
+
+/* Experiment execution results */
+.experiment-card-actions { display: flex; align-items: center; gap: 7px; }
+.experiment-view-results { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 5px; font-size: 10px; font-weight: 600; cursor: pointer; }
+.experiment-view-results:hover { border-color: var(--accent); background: var(--surface-hover); }
+.experiment-results-panel { margin-top: 22px; padding: 22px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.experiment-results-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.experiment-results-heading h2 { margin: 6px 0 0; font-family: var(--font-display); font-size: 20px; letter-spacing: -.035em; }
+.experiment-results-heading p { margin: 6px 0 0; color: var(--text-secondary); font-size: 11px; }
+.experiment-results-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; margin-bottom: 20px; }
+.experiment-results-stats > div { min-width: 0; display: flex; flex-direction: column; gap: 7px; padding: 13px; border: 1px solid var(--border); border-radius: 6px; }
+.experiment-results-stats span { color: var(--text-muted); font-size: 9px; }
+.experiment-results-stats strong { overflow-wrap: anywhere; color: var(--text-primary); font-family: var(--font-display); font-size: 15px; }
+.experiment-results-section { margin-top: 18px; }
+.experiment-results-section h3 { margin: 0 0 10px; font-size: 12px; }
+.experiment-results-json { max-height: 360px; overflow: auto; margin: 0; padding: 14px; color: var(--text-secondary); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; font-family: var(--font-mono); font-size: 10px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.experiment-results-note { margin-top: 15px; padding: 12px; color: var(--warning); background: var(--warning-soft); border-radius: 6px; font-size: 10px; line-height: 1.6; }
+.experiment-results-raw { margin-top: 14px; color: var(--text-secondary); font-size: 10px; }
+.experiment-results-raw summary { cursor: pointer; font-weight: 600; }
+.experiment-results-raw pre { margin-top: 9px; }
+@media (max-width: 760px) { .experiment-results-stats { grid-template-columns: repeat(2,minmax(0,1fr)); } .experiment-results-heading { flex-direction: column; } }
+@media (max-width: 480px) { .experiment-card-actions { flex-wrap: wrap; } .experiment-results-panel { padding: 15px; } }
