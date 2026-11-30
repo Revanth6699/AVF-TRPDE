@@ -1486,14 +1486,16 @@ class SupabaseDuckDBStorage(DuckDBStorage):
                 con.close()
 
     def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
-        super().update_experiment_execution(name,status,result)
+        record = super().get_experiment(name)
+        if record is None:
+            raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
+        record["status"] = status
+        record["execution_result"] = result or {}
         if self._supabase_enabled:
-            record = super().get_experiment(name)
-            if record is None:
-                raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
             self._rest("POST","avf_experiments",params={"on_conflict":"name"},
                        json={"name":name,"record":json.loads(self._json_dump(record))},
                        prefer="resolution=merge-duplicates,return=minimal")
+        super().update_experiment_execution(name,status,result)
 
 
 
