@@ -1237,6 +1237,8 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         self._supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
         if bool(self._supabase_url) != bool(self._supabase_key):
             raise StorageError("Configure both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY; refusing to start with partial persistence.")
+        if os.getenv("RENDER", "").lower() == "true" and not (self._supabase_url and self._supabase_key):
+            raise StorageError("Supabase persistence is required on Render. Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before starting the service.")
         self._supabase_enabled = bool(self._supabase_url and self._supabase_key)
         self._object_paths: dict[str, str] = {}
         super().__init__(database_path)
