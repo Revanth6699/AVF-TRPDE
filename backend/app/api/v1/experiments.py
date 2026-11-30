@@ -5,6 +5,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from backend.app.experiments.artifacts import (
+    ExperimentArtifactError,
+    load_experiment_results,
     save_experiment_artifacts,
 )
 from backend.app.experiments.configuration import (
@@ -919,6 +921,44 @@ def run_experiment(
         ),
         results=response_results,
     )
+
+
+@router.get("/{experiment_name}/predictions")
+def get_experiment_predictions(experiment_name: str) -> dict[str, Any]:
+    """Return saved out-of-sample prediction rows for research visualization."""
+
+    record = storage.get_experiment(experiment_name)
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found.")
+    if record.get("status") != "completed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Experiment has no completed run.")
+
+    try:
+        predictions = load_experiment_results(experiment_name)
+    except ExperimentArtifactError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Persisted prediction artifact is unavailable for this experiment.",
+        ) from exc
+
+    required = {"timestamp", "asset_id", "model", "prediction", "actual_volatility"}
+    missing = sorted(required - set(predictions.columns))
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Prediction artifact is missing required visualization fields: " + ", ".join(missing),
+        )
+
+    rows = predictions.loc[:, sorted(required)].tail(2000).copy()
+    rows["timestamp"] = rows["timestamp"].map(
+        lambda value: value.isoformat() if hasattr(value, "isoformat") else str(value)
+    )
+    return {
+        "experiment_name": experiment_name,
+        "prediction_count": int(len(predictions)),
+        "returned_count": int(len(rows)),
+        "predictions": rows.to_dict(orient="records"),
+    }
 
 
 @router.get(

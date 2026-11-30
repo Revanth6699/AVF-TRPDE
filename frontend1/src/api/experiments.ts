@@ -83,3 +83,17 @@ export async function runExperiments(
 
   return response.data;
 }
+export interface ExperimentPrediction {
+  timestamp: string;
+  asset_id: string;
+  model: string;
+  prediction: number;
+  actual_volatility: number;
+}
+
+export async function getExperimentPredictions(name: string): Promise<ExperimentPrediction[]> {
+  const response = await apiClient.get<{ experiment_name: string; predictions: ExperimentPrediction[] }>(
+    `/experiments/${encodeURIComponent(name)}/predictions`,
+  );
+  return response.data.predictions;
+}
