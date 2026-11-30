@@ -1262,11 +1262,13 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def _restore_remote_records(self) -> None:
         datasets = self._rest("GET", "avf_datasets", params={"select": "record,object_path", "order": "created_at.asc"}).json()
         experiments = self._rest("GET", "avf_experiments", params={"select": "record", "order": "created_at.asc"}).json()
-        # Remote records are authoritative. Do not show stale rows left in a reused local volume.
+        results = self._rest("GET", "avf_results", params={"select": "result_type,record", "order": "created_at.asc"}).json()
+        reports = self._rest("GET", "avf_reports", params={"select": "record", "order": "created_at.asc"}).json()
+        # Supabase is authoritative. Clear every persisted cache table before restoring it.
         con = self._connect()
         try:
-            con.execute("DELETE FROM datasets")
-            con.execute("DELETE FROM experiments")
+            for table in ("datasets", "experiments", "forecasts", "risk_results", "portfolio_results", "stress_results", "reports"):
+                con.execute(f"DELETE FROM {table}")
         finally:
             con.close()
         for item in datasets:
@@ -1289,15 +1291,94 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             record = item.get("record") or {}
             if not record:
                 continue
-            try:
-                super().save_experiment(record)
-            except RecordExistsError:
-                con = self._connect()
-                try:
-                    con.execute("""UPDATE experiments SET description=?,models=?,metrics=?,risk_measures=?,parameters=?,metadata=?,status=?,execution_result=? WHERE name=?""",
-                                [record.get("description",""),self._json_dump(record.get("models",[])),self._json_dump(record.get("metrics",[])),self._json_dump(record.get("risk_measures",[])),self._json_dump(record.get("parameters",{})),self._json_dump(record.get("metadata",{})),record.get("status","configured"),self._json_dump(record.get("execution_result",{})),record["name"]])
-                finally:
-                    con.close()
+            super().save_experiment(record)
+        restore_methods = {
+            "forecast": super().save_forecast,
+            "risk": super().save_risk,
+            "portfolio": super().save_portfolio,
+            "stress": super().save_stress_result,
+        }
+        for item in results:
+            record = item.get("record") or {}
+            restore = restore_methods.get(str(item.get("result_type", "")).lower())
+            if record and restore:
+                restore(record)
+        for item in reports:
+            record = item.get("record") or {}
+            if record:
+                super().save_report(record)
+
+    def _persist_result(self, result_type: str, record: dict[str, Any], key: str, *, upsert: bool = False) -> None:
+        if not self._supabase_enabled:
+            return
+        payload = {
+            "result_type": result_type,
+            "experiment_name": record["experiment_name"],
+            "result_key": str(record[key]),
+            "record": json.loads(self._json_dump(record)),
+        }
+        prefer = "resolution=merge-duplicates,return=minimal" if upsert else "resolution=ignore-duplicates,return=representation"
+        response = self._rest(
+            "POST", "avf_results",
+            params={"on_conflict": "result_type,experiment_name,result_key"},
+            json=payload,
+            prefer=prefer,
+        )
+        if not upsert and not response.json():
+            raise RecordExistsError(
+                f"{result_type.title()} result '{record[key]}' already exists for experiment '{record['experiment_name']}'."
+            )
+
+    def _persist_report(self, record: dict[str, Any], *, upsert: bool = False) -> None:
+        if not self._supabase_enabled:
+            return
+        prefer = "resolution=merge-duplicates,return=minimal" if upsert else "resolution=ignore-duplicates,return=representation"
+        response = self._rest(
+            "POST", "avf_reports",
+            params={"on_conflict": "experiment_name,report_type"},
+            json={
+                "experiment_name": record["experiment_name"],
+                "report_type": record["report_type"],
+                "record": json.loads(self._json_dump(record)),
+            },
+            prefer=prefer,
+        )
+        if not upsert and not response.json():
+            raise RecordExistsError(
+                f"Report '{record['report_type']}' already exists for experiment '{record['experiment_name']}'."
+            )
+
+    def save_forecast(self, record: dict[str, Any]) -> None:
+        self._persist_result("forecast", record, "model")
+        super().save_forecast(record)
+
+    def upsert_forecast(self, record: dict[str, Any]) -> None:
+        self._persist_result("forecast", record, "model", upsert=True)
+        super().upsert_forecast(record)
+
+    def save_risk(self, record: dict[str, Any]) -> None:
+        self._persist_result("risk", record, "model")
+        super().save_risk(record)
+
+    def upsert_risk(self, record: dict[str, Any]) -> None:
+        self._persist_result("risk", record, "model", upsert=True)
+        super().upsert_risk(record)
+
+    def save_portfolio(self, record: dict[str, Any]) -> None:
+        self._persist_result("portfolio", record, "strategy")
+        super().save_portfolio(record)
+
+    def save_stress_result(self, record: dict[str, Any]) -> None:
+        self._persist_result("stress", record, "strategy")
+        super().save_stress_result(record)
+
+    def save_report(self, record: dict[str, Any]) -> None:
+        self._persist_report(record)
+        super().save_report(record)
+
+    def upsert_report(self, record: dict[str, Any]) -> None:
+        self._persist_report(record, upsert=True)
+        super().upsert_report(record)
 
     def upload_dataset_file(self, fingerprint: str, suffix: str, payload: bytes) -> str | None:
         if not self._supabase_enabled:
