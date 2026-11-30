@@ -229,6 +229,13 @@ class DuckDBStorage:
     def _timestamp() -> str:
         return datetime.now(timezone.utc).isoformat()
 
+    def upload_experiment_artifact(self, experiment_name: str, filename: str, payload: bytes) -> str | None:
+        """No-op for local-only DuckDB storage; Supabase storage overrides this."""
+        return None
+
+    def download_experiment_artifact(self, experiment_name: str, filename: str) -> bytes:
+        raise RecordNotFoundError("Experiment artifact is not available in local-only storage.")
+
     # ------------------------------------------------------------------
     # Dataset persistence
     # ------------------------------------------------------------------
@@ -1486,15 +1493,17 @@ class SupabaseDuckDBStorage(DuckDBStorage):
                 con.close()
 
     def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
+        if not self._supabase_enabled:
+            super().update_experiment_execution(name, status, result)
+            return
         record = super().get_experiment(name)
         if record is None:
             raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
         record["status"] = status
         record["execution_result"] = result or {}
-        if self._supabase_enabled:
-            self._rest("POST","avf_experiments",params={"on_conflict":"name"},
-                       json={"name":name,"record":json.loads(self._json_dump(record))},
-                       prefer="resolution=merge-duplicates,return=minimal")
+        self._rest("POST","avf_experiments",params={"on_conflict":"name"},
+                   json={"name":name,"record":json.loads(self._json_dump(record))},
+                   prefer="resolution=merge-duplicates,return=minimal")
         super().update_experiment_execution(name,status,result)
 
 
