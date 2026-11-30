@@ -19,6 +19,7 @@ import {
   runExperiments,
 } from "../api/experiments";
 import { getDatasets } from "../api/datasets";
+import ExperimentResults from "../components/ExperimentResults";
 import type { DatasetListItem } from "../types/api";
 import type {
   ExperimentRequest,
@@ -640,8 +641,7 @@ export default function Experiments() {
       {viewingResults && (() => {
         const experiment = experiments.find((item) => item.name === viewingResults);
         const result = experiment?.execution_result ?? {};
-        const modelResults = (result.model_results ?? {}) as Record<string, { fold_count?: number; prediction_count?: number; description?: string }>;
-        const evaluation = (result.evaluation ?? {}) as Record<string, unknown>;
+        const modelResults = (result.model_results ?? {}) as Record<string, { fold_count?: number; prediction_count?: number }>;
         const riskAnalysis = (result.risk_analysis ?? {}) as Record<string, unknown>;
         return experiment ? (
           <section className="experiment-results-panel" aria-live="polite">
@@ -649,7 +649,7 @@ export default function Experiments() {
               <div>
                 <div className="page-eyebrow">EXECUTION OUTPUT</div>
                 <h2>{experiment.name}</h2>
-                <p>Persisted result from the latest successful experiment run.</p>
+                <p>Saved out-of-sample predictions, evaluation and research interpretation.</p>
               </div>
               <button type="button" className="secondary-button" onClick={() => setViewingResults(null)}>Close results</button>
             </div>
@@ -665,10 +665,7 @@ export default function Experiments() {
                 {Object.entries(modelResults).map(([model, values]) => <tr key={model}><td>{model}</td><td>{values.fold_count ?? "—"}</td><td>{values.prediction_count?.toLocaleString() ?? "—"}</td></tr>)}
               </tbody></table></div>
             </div>
-            <div className="experiment-results-section">
-              <h3>Forecast evaluation</h3>
-              <pre className="experiment-results-json">{JSON.stringify(evaluation, null, 2)}</pre>
-            </div>
+            <ExperimentResults experimentName={experiment.name} result={result} />
             {Object.keys(riskAnalysis).length > 0 && <div className="experiment-results-note"><strong>Risk analysis status:</strong> {String(riskAnalysis.status ?? "unknown")} — {String(riskAnalysis.reason ?? "")}</div>}
             <details className="experiment-results-raw"><summary>Full execution result (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(result, null, 2)}</pre></details>
           </section>
