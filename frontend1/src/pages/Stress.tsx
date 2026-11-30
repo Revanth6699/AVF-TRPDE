@@ -9,7 +9,7 @@ function messageFrom(error: unknown): string {
 
 export default function Stress() {
   const [experimentName, setExperimentName] = useState("");
-  const [strategy, setStrategy] = useState("EWMA");
+  const [strategy, setStrategy] = useState("risk_targeted");
   const [records, setRecords] = useState<StressRunResponse[]>([]);
   const [busy, setBusy] = useState<"run" | "load" | null>(null);
   const [error, setError] = useState("");
@@ -83,7 +83,11 @@ export default function Stress() {
           <label className="field">
             <span>Portfolio strategy</span>
             <select value={strategy} onChange={(event) => setStrategy(event.target.value)}>
-              {["Buy & Hold", "EWMA", "GJR-GARCH", "XGBoost", "Regime-XGBoost"].map((item) => <option key={item} value={item}>{item}</option>)}
+              {[
+                { value: "risk_targeted", label: "Risk-targeted" },
+                { value: "static", label: "Static allocation" },
+                { value: "buy_and_hold", label: "Buy & Hold" },
+              ].map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
         </div>
