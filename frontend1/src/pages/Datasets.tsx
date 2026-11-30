@@ -53,6 +53,7 @@ export default function Datasets() {
       }
       const response = await getDatasets();
       setDatasets(response.datasets);
+      setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load datasets from the backend.");
     } finally {
@@ -167,7 +168,7 @@ export default function Datasets() {
         </form>
         {uploadError && <div className="inline-error"><AlertCircle size={16} /><span>{uploadError}</span></div>}
         {uploadMessage && <div className="inline-success"><CheckCircle2 size={16} /><span>{uploadMessage}</span></div>}
-        <p className="dataset-upload-note">Canonical files must use timestamp, asset_id, open, high, low, close and volume. Binance Vision files use the documented 12-column headerless layout; timestamp units are detected from epoch magnitude. The original Binance bytes are retained separately from the derived canonical file. The access token is not saved in the browser. Backend file storage is ephemeral on the current Render free instance.</p>
+        <p className="dataset-upload-note">Canonical files must use timestamp, asset_id, open, high, low, close and volume. Binance Vision files use the documented 12-column headerless layout; timestamp units are detected from epoch magnitude. The original Binance bytes are retained separately from the derived canonical file. The access token is not saved in the browser. Dataset metadata is stored in Supabase Postgres and uploaded files are stored in the private Supabase Storage bucket. The backend's local DuckDB and file copies are rebuildable caches.</p>
       </section>
 
       <section className="dataset-stat-grid">
@@ -185,7 +186,13 @@ export default function Datasets() {
           <label className="dataset-search"><Search size={15} /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search datasets, sources or fingerprints..." /></label>
         </div>
 
-        {loading ? <DatasetLoading /> : filteredDatasets.length === 0 ? (
+        {loading ? <DatasetLoading /> : error ? (
+          <div className="dataset-load-error" role="alert">
+            <strong>Dataset records could not be loaded.</strong>
+            <span>The backend did not return the saved dataset list. This does not mean the records were deleted.</span>
+            <button className="secondary-button" type="button" onClick={() => void loadDatasets(true)} disabled={refreshing}>Retry loading datasets</button>
+          </div>
+        ) : filteredDatasets.length === 0 ? (
           <DatasetEmpty hasSearch={Boolean(search.trim())} />
         ) : (
           <div className="dataset-table-wrapper">

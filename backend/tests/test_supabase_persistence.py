@@ -110,6 +110,18 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
 
     recovered = SupabaseDuckDBStorage(tmp_path / "replacement.duckdb")
     assert recovered.list_datasets()[0]["name"] == "dataset-1"
+
+    # Simulate an empty/stale process-local cache while the Supabase row remains.
+    connection = recovered._connect()
+    try:
+        connection.execute("DELETE FROM datasets")
+    finally:
+        connection.close()
+    remote_datasets = recovered.list_datasets()
+    assert len(remote_datasets) == 1
+    assert remote_datasets[0]["name"] == "dataset-1"
+    assert recovered.get_dataset("dataset-1")["fingerprint"] == "fingerprint-1"
+
     assert recovered.list_experiments()[0]["name"] == "experiment-1"
     assert recovered.list_forecasts("experiment-1")[0]["model"] == "EWMA"
     assert recovered.list_risks("experiment-1")[0]["model"] == "EWMA"

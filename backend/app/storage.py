@@ -1465,18 +1465,53 @@ class SupabaseDuckDBStorage(DuckDBStorage):
                 con.close()
 
     def get_dataset(self, name: str) -> dict[str, Any] | None:
-        record = super().get_dataset(name)
-        if record and self._object_paths.get(str(record.get("fingerprint",""))):
-            record["object_path"] = self._object_paths[str(record["fingerprint"])]
-        return record
+        """Read dataset metadata from Supabase, the durable source of truth."""
+        if self._supabase_enabled:
+            rows = self._rest(
+                "GET",
+                "avf_datasets",
+                params={
+                    "select": "record,object_path",
+                    "name": f"eq.{name}",
+                    "limit": "1",
+                },
+            ).json()
+            if not rows:
+                return None
+            record = dict(rows[0].get("record") or {})
+            object_path = rows[0].get("object_path") or record.get("object_path")
+            if object_path:
+                record["object_path"] = object_path
+                fingerprint = str(record.get("fingerprint", ""))
+                if fingerprint:
+                    self._object_paths[fingerprint] = str(object_path)
+            return record
+
+        return super().get_dataset(name)
 
     def list_datasets(self) -> list[dict[str, Any]]:
-        records = super().list_datasets()
-        for record in records:
-            path = self._object_paths.get(str(record.get("fingerprint","")))
-            if path:
-                record["object_path"] = path
-        return records
+        """List datasets from Supabase rather than relying on a process-local cache."""
+        if self._supabase_enabled:
+            rows = self._rest(
+                "GET",
+                "avf_datasets",
+                params={"select": "record,object_path", "order": "created_at.asc"},
+            ).json()
+            records: list[dict[str, Any]] = []
+            for item in rows:
+                record = dict(item.get("record") or {})
+                if not record:
+                    continue
+                object_path = item.get("object_path") or record.get("object_path")
+                if object_path:
+                    record["object_path"] = object_path
+                    fingerprint = str(record.get("fingerprint", ""))
+                    if fingerprint:
+                        self._object_paths[fingerprint] = str(object_path)
+                records.append(record)
+            return records
+
+        return super().list_datasets()
 
     def save_experiment(self, record: dict[str, Any]) -> None:
         if self._supabase_enabled:
