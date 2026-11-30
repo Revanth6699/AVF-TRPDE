@@ -85,6 +85,7 @@ export default function Stress() {
             <select value={strategy} onChange={(event) => setStrategy(event.target.value)}>
               {[
                 { value: "risk_targeted", label: "Risk-targeted" },
+                { value: "mean_variance", label: "Mean-variance" },
                 { value: "static", label: "Static allocation" },
                 { value: "buy_and_hold", label: "Buy & Hold" },
               ].map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}

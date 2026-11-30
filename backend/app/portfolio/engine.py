@@ -21,6 +21,83 @@ class PortfolioExecution:
     observation_count: int
 
 
+
+def _forecast_covariance(history: pd.DataFrame, forecast_volatility: np.ndarray) -> np.ndarray:
+    """Build a positive-semidefinite covariance forecast from prior returns and current vol forecasts."""
+    correlation = history.corr().to_numpy(dtype=float)
+    if not np.isfinite(correlation).all():
+        raise PortfolioExecutionError("Historical correlation matrix is invalid.")
+    correlation = (correlation + correlation.T) / 2.0
+    eigenvalues, eigenvectors = np.linalg.eigh(correlation)
+    correlation = eigenvectors @ np.diag(np.maximum(eigenvalues, 1e-8)) @ eigenvectors.T
+    diagonal = np.sqrt(np.maximum(np.diag(correlation), 1e-12))
+    correlation = correlation / np.outer(diagonal, diagonal)
+    covariance = correlation * np.outer(forecast_volatility, forecast_volatility)
+    covariance = (covariance + covariance.T) / 2.0
+    if not np.isfinite(covariance).all():
+        raise PortfolioExecutionError("Forecast covariance matrix is invalid.")
+    return covariance
+
+
+def _project_capped_simplex(values: np.ndarray, max_position: float) -> np.ndarray:
+    """Euclidean projection onto long-only, fully-invested weights with per-asset caps."""
+    if values.ndim != 1 or values.size == 0 or not np.isfinite(values).all():
+        raise PortfolioExecutionError("Optimizer inputs must be a finite vector.")
+    if max_position * values.size < 1.0 - 1e-10:
+        raise PortfolioExecutionError(
+            "max_position is too restrictive for a fully-invested long-only portfolio."
+        )
+    lower = float(np.min(values - max_position))
+    upper = float(np.max(values))
+    for _ in range(100):
+        threshold = (lower + upper) / 2.0
+        projected = np.clip(values - threshold, 0.0, max_position)
+        if float(projected.sum()) > 1.0:
+            lower = threshold
+        else:
+            upper = threshold
+    weights = np.clip(values - (lower + upper) / 2.0, 0.0, max_position)
+    residual = 1.0 - float(weights.sum())
+    if abs(residual) > 1e-8:
+        eligible = np.flatnonzero(weights < max_position - 1e-10) if residual > 0 else np.flatnonzero(weights > 1e-10)
+        if eligible.size:
+            weights[eligible] += residual / eligible.size
+    if (weights < -1e-8).any() or (weights > max_position + 1e-8).any() or not np.isclose(weights.sum(), 1.0, atol=1e-7):
+        raise PortfolioExecutionError("Could not satisfy fully-invested portfolio constraints.")
+    return np.clip(weights, 0.0, max_position)
+
+
+def _mean_variance_weights(
+    expected_returns: np.ndarray,
+    covariance: np.ndarray,
+    *,
+    risk_aversion: float,
+    max_position: float,
+) -> np.ndarray:
+    """Maximize mu'w - (risk_aversion / 2) w'Sigma w by projected gradient ascent."""
+    if not np.isfinite(risk_aversion) or risk_aversion <= 0.0:
+        raise PortfolioExecutionError("risk_aversion must be finite and greater than zero.")
+    if covariance.shape != (expected_returns.size, expected_returns.size):
+        raise PortfolioExecutionError("Expected-return and covariance dimensions do not match.")
+    if not np.isfinite(expected_returns).all() or not np.isfinite(covariance).all():
+        raise PortfolioExecutionError("Optimizer estimates must contain only finite values.")
+    covariance = (covariance + covariance.T) / 2.0
+    largest_eigenvalue = max(float(np.linalg.eigvalsh(covariance).max()), 0.0)
+    step_size = 1.0 / max(risk_aversion * largest_eigenvalue, 1e-12)
+    weights = _project_capped_simplex(
+        np.full(expected_returns.size, 1.0 / expected_returns.size),
+        max_position,
+    )
+    for _ in range(2000):
+        gradient = expected_returns - risk_aversion * (covariance @ weights)
+        updated = _project_capped_simplex(weights + step_size * gradient, max_position)
+        if float(np.max(np.abs(updated - weights))) < 1e-10:
+            weights = updated
+            break
+        weights = updated
+    return weights
+
+
 def execute_portfolio(
     forecasts: pd.DataFrame,
     *,
@@ -31,6 +108,7 @@ def execute_portfolio(
     transaction_cost: float,
     covariance_window: int = 60,
     min_covariance_observations: int = 20,
+    risk_aversion: float = 3.0,
 ) -> PortfolioExecution:
     """Execute a one-step-ahead portfolio from aligned OOS forecast records."""
     required = {"timestamp", "asset_id", "actual_return", "predicted_volatility"}
@@ -41,13 +119,13 @@ def execute_portfolio(
         )
     if forecasts.empty:
         raise PortfolioExecutionError("No forecast records were supplied.")
-    if strategy not in {"static", "buy_and_hold", "risk_targeted"}:
+    if strategy not in {"static", "buy_and_hold", "risk_targeted", "mean_variance"}:
         raise PortfolioExecutionError(
-            "strategy must be one of: static, buy_and_hold, risk_targeted."
+            "strategy must be one of: static, buy_and_hold, risk_targeted, mean_variance."
         )
-    if not np.isfinite([volatility_target, max_position, max_turnover, transaction_cost]).all():
+    if not np.isfinite([volatility_target, max_position, max_turnover, transaction_cost, risk_aversion]).all():
         raise PortfolioExecutionError("Portfolio parameters must be finite.")
-    if volatility_target <= 0 or max_position <= 0 or max_turnover <= 0 or transaction_cost < 0:
+    if volatility_target <= 0 or max_position <= 0 or max_turnover <= 0 or transaction_cost < 0 or risk_aversion <= 0:
         raise PortfolioExecutionError("Portfolio constraints and costs are outside valid ranges.")
     if covariance_window < min_covariance_observations or min_covariance_observations < 2:
         raise PortfolioExecutionError("Covariance window must be at least the minimum history.")
@@ -99,30 +177,28 @@ def execute_portfolio(
             proposed = base.copy()
         elif strategy == "buy_and_hold":
             proposed = current.copy()
-        else:
+        elif strategy in {"risk_targeted", "mean_variance"}:
             history = historical.loc[historical.index < timestamp].tail(covariance_window)
             if len(history) < min_covariance_observations:
-                # Do not backfill risk estimates with future observations. The
-                # strategy remains in cash until a strictly prior history exists.
+                # Strictly prior observations only: no look-ahead during warm-up.
                 continue
-            corr = history.corr().to_numpy(dtype=float)
-            if not np.isfinite(corr).all():
-                raise PortfolioExecutionError(
-                    f"Historical correlation matrix is invalid at {timestamp}."
-                )
-            corr = (corr + corr.T) / 2.0
-            eigenvalues, eigenvectors = np.linalg.eigh(corr)
-            corr = eigenvectors @ np.diag(np.maximum(eigenvalues, 1e-8)) @ eigenvectors.T
-            diagonal = np.sqrt(np.diag(corr))
-            corr = corr / np.outer(diagonal, diagonal)
             sigma = forecast_matrix.loc[timestamp, assets].to_numpy(dtype=float)
-            covariance = corr * np.outer(sigma, sigma)
-            estimated_risk = float(np.sqrt(max(base @ covariance @ base, 0.0)))
-            if not np.isfinite(estimated_risk) or estimated_risk <= 0:
-                raise PortfolioExecutionError(
-                    f"Portfolio risk estimate is not positive at {timestamp}."
+            covariance = _forecast_covariance(history, sigma)
+            if strategy == "risk_targeted":
+                estimated_risk = float(np.sqrt(max(base @ covariance @ base, 0.0)))
+                if not np.isfinite(estimated_risk) or estimated_risk <= 0:
+                    raise PortfolioExecutionError(
+                        f"Portfolio risk estimate is not positive at {timestamp}."
+                    )
+                proposed = base * (volatility_target / estimated_risk)
+            else:
+                expected_returns = history.mean(axis=0).reindex(assets).to_numpy(dtype=float)
+                proposed = _mean_variance_weights(
+                    expected_returns,
+                    covariance,
+                    risk_aversion=risk_aversion,
+                    max_position=max_position,
                 )
-            proposed = base * (volatility_target / estimated_risk)
 
         if strategy == "buy_and_hold":
             if np.any(np.abs(proposed) > max_position + 1e-12):
@@ -163,7 +239,7 @@ def execute_portfolio(
                 "net_exposure": float(proposed.sum()),
                 "predicted_volatility": (
                     float(np.sqrt(max(proposed @ covariance @ proposed, 0.0)))
-                    if strategy == "risk_targeted"
+                    if strategy in {"risk_targeted", "mean_variance"}
                     else None
                 ),
             }

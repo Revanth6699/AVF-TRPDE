@@ -158,3 +158,43 @@ def test_stress_analysis_accepts_empty_scenario_without_zero_filling() -> None:
     analysis = analyze_stress_results(results)
     assert analysis.scenario_count == 2
     assert analysis.valid_scenario_count == 1
+
+
+def test_mean_variance_optimizer_is_long_only_capped_and_uses_prior_history() -> None:
+    frame = _forecast_panel(35)
+    result = execute_portfolio(
+        frame,
+        strategy="mean_variance",
+        volatility_target=0.01,
+        max_position=0.8,
+        max_turnover=2.0,
+        transaction_cost=0.0004,
+        covariance_window=25,
+        min_covariance_observations=20,
+        risk_aversion=4.0,
+    )
+    assert result.observation_count == 15
+    assert result.returns.timestamp.min() == pd.Timestamp("2024-01-29")
+    assert result.returns.predicted_volatility.notna().all()
+    totals = result.positions.groupby("timestamp")["weight"].sum()
+    assert np.allclose(totals.to_numpy(dtype=float), 1.0, atol=1e-7)
+    weights = result.positions["weight"].to_numpy(dtype=float)
+    assert np.isfinite(weights).all()
+    assert (weights >= -1e-10).all()
+    assert (weights <= 0.8 + 1e-10).all()
+    assert result.metrics["total_transaction_cost"] > 0.0
+
+
+def test_mean_variance_optimizer_rejects_infeasible_position_caps() -> None:
+    frame = _forecast_panel(25)
+    with pytest.raises(PortfolioExecutionError, match="max_position is too restrictive"):
+        execute_portfolio(
+            frame,
+            strategy="mean_variance",
+            volatility_target=0.01,
+            max_position=0.4,
+            max_turnover=2.0,
+            transaction_cost=0.0,
+            covariance_window=20,
+            min_covariance_observations=20,
+        )
