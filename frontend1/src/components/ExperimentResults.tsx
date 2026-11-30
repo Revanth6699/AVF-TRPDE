@@ -17,7 +17,7 @@ export default function ExperimentResults({ experimentName, result }: Props) {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const evaluation = (result.evaluation ?? {}) as { assets?: Record<string, { model_metrics?: Record<string, Record<string, MetricValue>>; pairwise_diebold_mariano?: Record<string, Record<string, { p_value?: number; mean_loss_difference?: number }>>; model_confidence_set?: { included_models?: string[]; p_value?: number } }> };
+  const evaluation = (result.evaluation ?? {}) as { assets?: Record<string, { model_metrics?: Record<string, Record<string, MetricValue>>; pairwise_diebold_mariano?: Record<string, Record<string, { p_value?: number; mean_loss_difference?: number }>>; model_confidence_set?: { included_models?: string[]; confidence_level?: number; p_value?: number } }> };
   const assetEntries = Object.entries(evaluation.assets ?? {});
   const [assetId, setAssetId] = useState("");
   const selectedAsset = assetId || assetEntries[0]?.[0] || "";
@@ -55,6 +55,12 @@ export default function ExperimentResults({ experimentName, result }: Props) {
     return { metric, values, best: values[0] };
   });
   const primary = comparisons.find((item) => item.metric === "QLIKE") ?? comparisons[0];
+  const metricNarratives = comparisons.map(({ metric, values }) => {
+    if (values.length < 2) return `${metric}: only one model value is available.`;
+    const [winner, runnerUp] = values;
+    const relative = runnerUp.value === 0 ? null : ((runnerUp.value - winner.value) / runnerUp.value) * 100;
+    return `${winner.model} ${relative === null ? "has a different" : `${relative.toFixed(1)}% lower`} ${metric} loss (${fmt(winner.value)} vs ${fmt(runnerUp.value)}) than ${runnerUp.model}.`;
+  });
   const other = primary?.values[1];
   const best = primary?.best;
   const improvement = best && other && other.value !== 0 ? ((other.value - best.value) / other.value) * 100 : null;
@@ -80,10 +86,11 @@ export default function ExperimentResults({ experimentName, result }: Props) {
         {primary && best && other ? (
           <>
             <p><strong>{best.model}</strong> recorded the lowest {primary.metric} ({fmt(best.value)}) compared with {other.model} ({fmt(other.value)}), a {improvement === null ? "—" : pct(improvement)} lower loss on this out-of-sample sample. {primary.metric} is a loss metric, so lower is better.</p>
+            <ul className="experiment-interpretation-metrics">{metricNarratives.map((line) => <li key={line}>{line}</li>)}</ul>
             {pValue !== null ? (
               <p>The paired Diebold–Mariano test for QLIKE reports p = {pValue.toFixed(4)}. {pValue < 0.05 ? "This comparison is statistically significant at the 5% level." : "This does not establish a statistically significant difference at the 5% level; treat the apparent ranking as descriptive rather than proof of superiority."}</p>
             ) : <p>A paired significance test is not available for this model comparison.</p>}
-            {mcs?.included_models?.length ? <p>The {((1 - (mcs.p_value ?? 0.1)) * 100).toFixed(0)}% model-confidence-set procedure retained: {mcs.included_models.join(", ")}. Inclusion means the test did not eliminate these models; it does not prove they are equivalent.</p> : null}
+            {mcs?.included_models?.length ? <p>The {((mcs.confidence_level ?? 0.9) * 100).toFixed(0)}% model-confidence-set procedure retained: {mcs.included_models.join(", ")}. Inclusion means the test did not eliminate these models; it does not prove they are equivalent.</p> : null}
           </>
         ) : <p>Metric values are not available in the expected evaluation structure, so no model ranking is inferred.</p>}
         <p className="experiment-interpretation-caveat">Interpretation is limited to this dataset, asset, forecast horizon and walk-forward evaluation window. It is not evidence of future trading profitability.</p>
