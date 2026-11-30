@@ -80,6 +80,24 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
         "performance": {}, "observation_count": 0, "asset_count": 1,
         "status": "completed",
     })
+    first.save_forecast({
+        "experiment_name": "experiment-1", "dataset_name": "dataset-1",
+        "model": "EWMA", "forecasts": [], "observation_count": 0,
+        "asset_count": 1, "status": "completed",
+    })
+    first.save_risk({
+        "experiment_name": "experiment-1", "dataset_name": "dataset-1",
+        "model": "EWMA", "risk_points": [], "observation_count": 0,
+        "asset_count": 1, "status": "completed",
+    })
+    first.save_stress_result({
+        "experiment_name": "experiment-1", "strategy": "static",
+        "results": [], "summary": {"valid_scenario_count": 0},
+        "status": "completed",
+    })
+    first.update_experiment_execution(
+        "experiment-1", "completed", {"prediction_rows": 12},
+    )
     first.save_report({
         "experiment_name": "experiment-1", "dataset_name": "dataset-1",
         "report_type": "summary", "generated_at": "2026-01-02T00:00:00+00:00",
@@ -90,6 +108,12 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
     recovered = SupabaseDuckDBStorage(tmp_path / "replacement.duckdb")
     assert recovered.list_datasets()[0]["name"] == "dataset-1"
     assert recovered.list_experiments()[0]["name"] == "experiment-1"
+    assert recovered.list_forecasts("experiment-1")[0]["model"] == "EWMA"
+    assert recovered.list_risks("experiment-1")[0]["model"] == "EWMA"
     assert recovered.list_portfolios("experiment-1")[0]["strategy"] == "static"
+    assert recovered.list_stress_results("experiment-1")[0]["strategy"] == "static"
+    recovered_experiment = recovered.get_experiment("experiment-1")
+    assert recovered_experiment["status"] == "completed"
+    assert recovered_experiment["execution_result"]["prediction_rows"] == 12
     assert recovered.get_report("experiment-1", "summary")["status"] == "completed"
     assert recovered.materialize_dataset_file("fingerprint-1", ".csv").read_bytes() == dataset_file
