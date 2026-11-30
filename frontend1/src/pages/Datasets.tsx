@@ -1,3 +1,4 @@
+import axios from "axios";
 import {
   CheckCircle2,
   Database,
@@ -106,7 +107,7 @@ export default function Datasets() {
       const input = document.getElementById("dataset-upload-file") as HTMLInputElement | null;
       if (input) input.value = "";
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Dataset upload failed.");
+      setUploadError(getUploadErrorMessage(err));
     } finally {
       setUploading(false);
     }
@@ -244,3 +245,24 @@ function formatDate(value: string | null) {
   return new Intl.DateTimeFormat("en-IN", { year: "numeric", month: "short", day: "2-digit" }).format(date);
 }
 
+
+function getUploadErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const detail: unknown = error.response?.data?.detail;
+    if (typeof detail === "string" && detail.trim()) return detail;
+    if (detail && typeof detail === "object") {
+      const payload = detail as { message?: unknown; missing_columns?: unknown };
+      const message = typeof payload.message === "string" ? payload.message : "";
+      const missing = Array.isArray(payload.missing_columns)
+        ? payload.missing_columns.filter((column): column is string => typeof column === "string")
+        : [];
+      if (message && missing.length) return `${message} Missing: ${missing.join(", ")}.`;
+      if (message) return message;
+      return JSON.stringify(detail);
+    }
+    if (error.response?.status) {
+      return `Upload failed (HTTP ${error.response.status}). The backend did not return a validation message.`;
+    }
+  }
+  return error instanceof Error ? error.message : "Dataset upload failed.";
+}
