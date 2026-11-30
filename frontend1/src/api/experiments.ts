@@ -12,6 +12,7 @@ export interface ExperimentRequest {
 
 export interface ExperimentResponse extends ExperimentRequest {
   status: string;
+  execution_result: Record<string, unknown>;
 }
 
 export interface ExperimentListResponse {
