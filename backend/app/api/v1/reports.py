@@ -241,6 +241,12 @@ def _write_artifacts(request: ReportRequest, generated_at: datetime, sections: l
         file.write("\n".join(markdown))
     json_temp.replace(json_path)
     markdown_temp.replace(markdown_path)
+    storage.upload_experiment_artifact(
+        request.experiment_name, f"{request.report_type}.json", json_path.read_bytes(),
+    )
+    storage.upload_experiment_artifact(
+        request.experiment_name, f"{request.report_type}.md", markdown_path.read_bytes(),
+    )
     return [
         ReportArtifact(path=str(json_path.relative_to(root)), artifact_type="json", size_bytes=json_path.stat().st_size),
         ReportArtifact(path=str(markdown_path.relative_to(root)), artifact_type="markdown", size_bytes=markdown_path.stat().st_size),
