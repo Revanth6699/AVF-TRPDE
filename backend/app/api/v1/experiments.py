@@ -740,6 +740,7 @@ def list_experiments() -> ExperimentListResponse:
                 "metadata"
             ],
             status=record["status"],
+            execution_result=record.get("execution_result", {}),
         )
         for record in records
     ]
@@ -789,6 +790,12 @@ def run_experiment(
                 ),
             )
 
+        storage.update_experiment_execution(
+            experiment_name,
+            "running",
+            record.get("execution_result", {}),
+        )
+
         raw_config = (
             _registered_experiment_config(
                 record
@@ -836,6 +843,9 @@ def run_experiment(
             ValueError,
             TypeError,
         ) as exc:
+            storage.update_experiment_execution(
+                experiment_name, "failed", {"error": str(exc)}
+            )
             raise HTTPException(
                 status_code=(
                     status.HTTP_422_UNPROCESSABLE_ENTITY
@@ -846,6 +856,9 @@ def run_experiment(
                 ),
             ) from exc
         except Exception as exc:
+            storage.update_experiment_execution(
+                experiment_name, "failed", {"error": str(exc)}
+            )
             raise HTTPException(
                 status_code=(
                     status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -855,6 +868,13 @@ def run_experiment(
                     f"execution failed: {exc}"
                 ),
             ) from exc
+
+        for item in result.results:
+            storage.update_experiment_execution(
+                item.name,
+                "completed" if item.status == "success" else "failed",
+                item.result if isinstance(item.result, dict) else {"error": item.error or "Execution failed."},
+            )
 
         run_results.append(result)
 
