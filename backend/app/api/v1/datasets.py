@@ -195,6 +195,9 @@ async def upload_dataset(
         "status": "registered",
     }
     try:
+        object_path = storage.upload_dataset_file(fingerprint, stored_suffix, payload)
+        if object_path:
+            record["object_path"] = object_path
         storage.save_dataset(record)
     except RecordExistsError as exc:
         if not file_preexisted:
