@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 
-from backend.app.storage import SupabaseDuckDBStorage
+import pytest
+
+from backend.app.storage import StorageError, SupabaseDuckDBStorage
 
 
 class FakeResponse:
@@ -119,3 +121,12 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
     assert recovered.get_report("experiment-1", "summary")["status"] == "completed"
     assert recovered.download_experiment_artifact("experiment-1", "metadata.json") == b'{"evaluation": {}}'
     assert recovered.materialize_dataset_file("fingerprint-1", ".csv").read_bytes() == dataset_file
+
+
+
+def test_render_refuses_to_start_without_supabase(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    with pytest.raises(StorageError, match="Supabase persistence is required on Render"):
+        SupabaseDuckDBStorage(tmp_path / "missing-config.duckdb")
