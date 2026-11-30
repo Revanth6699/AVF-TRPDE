@@ -1262,6 +1262,8 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         headers = {"apikey": self._supabase_key, "Authorization": f"Bearer {self._supabase_key}", **kwargs.pop("headers", {})}
         response = requests.request(method, f"{self._supabase_url}/storage/v1/object/avf-datasets/{object_path}",
                                     headers=headers, timeout=60, **kwargs)
+        if response.status_code == 404 and method.upper() == "GET":
+            raise RecordNotFoundError(f"Supabase Storage object '{object_path}' was not found.")
         if response.status_code >= 400:
             raise StorageError(f"Supabase Storage request failed ({response.status_code}): {response.text[:500]}")
         return response
