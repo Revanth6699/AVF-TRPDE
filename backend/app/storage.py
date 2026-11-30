@@ -1380,6 +1380,28 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         self._persist_report(record, upsert=True)
         super().upsert_report(record)
 
+    def upload_experiment_artifact(self, experiment_name: str, filename: str, payload: bytes) -> str | None:
+        if not self._supabase_enabled:
+            return None
+        safe_name = Path(experiment_name).name
+        safe_file = Path(filename).name
+        if safe_name != experiment_name or safe_file != filename or not safe_name or not safe_file:
+            raise StorageError("Invalid experiment artifact path.")
+        object_path = f"artifacts/{safe_name}/{safe_file}"
+        self._storage_request("POST", object_path, data=payload,
+                              headers={"Content-Type": "application/octet-stream", "x-upsert": "true"})
+        return object_path
+
+    def download_experiment_artifact(self, experiment_name: str, filename: str) -> bytes:
+        if not self._supabase_enabled:
+            raise RecordNotFoundError("Supabase artifact storage is not configured.")
+        safe_name = Path(experiment_name).name
+        safe_file = Path(filename).name
+        if safe_name != experiment_name or safe_file != filename or not safe_name or not safe_file:
+            raise StorageError("Invalid experiment artifact path.")
+        response = self._storage_request("GET", f"artifacts/{safe_name}/{safe_file}")
+        return response.content
+
     def upload_dataset_file(self, fingerprint: str, suffix: str, payload: bytes) -> str | None:
         if not self._supabase_enabled:
             return None
