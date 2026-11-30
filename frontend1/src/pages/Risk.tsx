@@ -38,6 +38,7 @@ type RiskResponse = {
 
 type RiskBacktestResult = {
   model: string;
+  asset_id: string;
   confidence_level: number;
   measure: string;
   observations: number;
@@ -45,6 +46,10 @@ type RiskBacktestResult = {
   violation_rate: number;
   statistic: number | null;
   p_value: number | null;
+  independence_statistic: number | null;
+  independence_p_value: number | null;
+  conditional_coverage_statistic: number | null;
+  conditional_coverage_p_value: number | null;
 };
 
 type RiskBacktestResponse = {
@@ -795,7 +800,7 @@ export default function Risk() {
                   </div>
 
                   <div className="risk-backtest-model">
-                    {result.model}
+                    {result.model} · {result.asset_id}
                   </div>
 
                   <div className="risk-backtest-stats">
@@ -832,11 +837,21 @@ export default function Risk() {
                     </div>
 
                     <div>
-                      <span>P-value</span>
+                      <span>Kupiec p-value</span>
                       <strong>
-                        {formatNumber(
-                          result.p_value,
-                        )}
+                        {formatNumber(result.p_value)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Independence p-value</span>
+                      <strong>
+                        {formatNumber(result.independence_p_value)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Conditional coverage p-value</span>
+                      <strong>
+                        {formatNumber(result.conditional_coverage_p_value)}
                       </strong>
                     </div>
                   </div>
