@@ -281,7 +281,9 @@ export default function Experiments() {
     });
   }, [experiments, search]);
 
-  const configuredCount = experiments.length;
+  const configuredCount = experiments.filter(
+    (experiment) => experiment.status.toLowerCase() === "configured",
+  ).length;
 
   const runningCount = experiments.filter(
     (experiment) =>
