@@ -35,6 +35,7 @@ const PORTFOLIO_STRATEGIES: PortfolioStrategy[] = [
   "static",
   "buy_and_hold",
   "risk_targeted",
+  "mean_variance",
 ];
 
 const FORECAST_MODELS: ForecastModel[] = [
@@ -56,6 +57,7 @@ const EMPTY_FORM: PortfolioRequest = {
   max_position: 1,
   max_turnover: 1,
   transaction_cost: 0,
+  risk_aversion: 3.0,
 };
 
 function formatNumber(value: number) {
@@ -773,6 +775,24 @@ export default function Portfolios() {
                       }
                     />
                   </label>
+                  {form.strategy === "mean_variance" && (
+                    <label className="form-field">
+                      <span>RISK AVERSION (GAMMA)</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="100"
+                        step="0.1"
+                        value={form.risk_aversion}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            risk_aversion: Number(event.target.value),
+                          }))
+                        }
+                      />
+                    </label>
+                  )}
                 </div>
 
                 {error && (
