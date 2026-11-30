@@ -239,7 +239,7 @@ def execute_portfolio(
                 "net_exposure": float(proposed.sum()),
                 "predicted_volatility": (
                     float(np.sqrt(max(proposed @ covariance @ proposed, 0.0)))
-                    if strategy == "risk_targeted"
+                    if strategy in {"risk_targeted", "mean_variance"}
                     else None
                 ),
             }
