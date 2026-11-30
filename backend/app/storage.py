@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import requests
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -1218,4 +1220,178 @@ class DuckDBStorage:
             connection.close()
 
 
-storage = DuckDBStorage()
+
+
+class SupabaseDuckDBStorage(DuckDBStorage):
+    """DuckDB analytics cache backed by Supabase durable metadata and file storage."""
+
+    def __init__(self, database_path: str | Path | None = None) -> None:
+        self._supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+        self._supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        if bool(self._supabase_url) != bool(self._supabase_key):
+            raise StorageError("Configure both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY; refusing to start with partial persistence.")
+        self._supabase_enabled = bool(self._supabase_url and self._supabase_key)
+        self._object_paths: dict[str, str] = {}
+        super().__init__(database_path)
+        if self._supabase_enabled:
+            self._restore_remote_records()
+
+    def _headers(self, prefer: str | None = None) -> dict[str, str]:
+        headers = {"apikey": self._supabase_key, "Authorization": f"Bearer {self._supabase_key}", "Content-Type": "application/json"}
+        if prefer:
+            headers["Prefer"] = prefer
+        return headers
+
+    def _rest(self, method: str, table: str, **kwargs: Any) -> requests.Response:
+        if not self._supabase_enabled:
+            raise StorageError("Supabase persistence is not configured.")
+        response = requests.request(method, f"{self._supabase_url}/rest/v1/{table}",
+                                    headers=self._headers(kwargs.pop("prefer", None)), timeout=30, **kwargs)
+        if response.status_code >= 400:
+            raise StorageError(f"Supabase {table} request failed ({response.status_code}): {response.text[:500]}")
+        return response
+
+    def _storage_request(self, method: str, object_path: str, **kwargs: Any) -> requests.Response:
+        headers = {"apikey": self._supabase_key, "Authorization": f"Bearer {self._supabase_key}", **kwargs.pop("headers", {})}
+        response = requests.request(method, f"{self._supabase_url}/storage/v1/object/avf-datasets/{object_path}",
+                                    headers=headers, timeout=60, **kwargs)
+        if response.status_code >= 400:
+            raise StorageError(f"Supabase Storage request failed ({response.status_code}): {response.text[:500]}")
+        return response
+
+    def _restore_remote_records(self) -> None:
+        datasets = self._rest("GET", "avf_datasets", params={"select": "record,object_path", "order": "created_at.asc"}).json()
+        experiments = self._rest("GET", "avf_experiments", params={"select": "record", "order": "created_at.asc"}).json()
+        # Remote records are authoritative. Do not show stale rows left in a reused local volume.
+        con = self._connect()
+        try:
+            con.execute("DELETE FROM datasets")
+            con.execute("DELETE FROM experiments")
+        finally:
+            con.close()
+        for item in datasets:
+            record = item.get("record") or {}
+            if not record:
+                continue
+            object_path = item.get("object_path") or record.get("object_path")
+            if object_path:
+                self._object_paths[str(record.get("fingerprint", ""))] = object_path
+            try:
+                super().save_dataset(record)
+            except RecordExistsError:
+                con = self._connect()
+                try:
+                    con.execute("""UPDATE datasets SET source=?,frequency=?,assets=?,start_timestamp=?,end_timestamp=?,row_count=?,fingerprint=?,status=? WHERE name=?""",
+                                [record["source"],record["frequency"],self._json_dump(record["assets"]),str(record["start_timestamp"]),str(record["end_timestamp"]),record["row_count"],record["fingerprint"],record.get("status","registered"),record["name"]])
+                finally:
+                    con.close()
+        for item in experiments:
+            record = item.get("record") or {}
+            if not record:
+                continue
+            try:
+                super().save_experiment(record)
+            except RecordExistsError:
+                con = self._connect()
+                try:
+                    con.execute("""UPDATE experiments SET description=?,models=?,metrics=?,risk_measures=?,parameters=?,metadata=?,status=?,execution_result=? WHERE name=?""",
+                                [record.get("description",""),self._json_dump(record.get("models",[])),self._json_dump(record.get("metrics",[])),self._json_dump(record.get("risk_measures",[])),self._json_dump(record.get("parameters",{})),self._json_dump(record.get("metadata",{})),record.get("status","configured"),self._json_dump(record.get("execution_result",{})),record["name"]])
+                finally:
+                    con.close()
+
+    def upload_dataset_file(self, fingerprint: str, suffix: str, payload: bytes) -> str | None:
+        if not self._supabase_enabled:
+            return None
+        object_path = f"datasets/{fingerprint}{suffix}"
+        self._storage_request("POST", object_path, data=payload,
+                              headers={"Content-Type": "application/octet-stream", "x-upsert": "true"})
+        self._object_paths[fingerprint] = object_path
+        return object_path
+
+    def materialize_dataset_file(self, fingerprint: str, suffix: str) -> Path:
+        target = Path(__file__).resolve().parents[2] / "data" / "uploads" / f"{fingerprint}{suffix}"
+        if target.is_file():
+            return target
+        object_path = self._object_paths.get(fingerprint)
+        if not object_path:
+            rows = self._rest("GET", "avf_datasets", params={"select":"object_path,record","record->>fingerprint":f"eq.{fingerprint}","limit":"1"}).json()
+            if rows:
+                object_path = rows[0].get("object_path") or (rows[0].get("record") or {}).get("object_path")
+                if object_path:
+                    self._object_paths[fingerprint] = object_path
+        if not object_path:
+            raise RecordNotFoundError(f"Dataset file {fingerprint}{suffix} is not present in Supabase Storage.")
+        response = self._storage_request("GET", object_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(response.content)
+        return target
+
+    def save_dataset(self, record: dict[str, Any]) -> None:
+        if self._supabase_enabled:
+            remote = dict(record)
+            object_path = remote.get("object_path") or self._object_paths.get(str(remote.get("fingerprint","")))
+            if object_path:
+                remote["object_path"] = object_path
+            response = self._rest("POST","avf_datasets",params={"on_conflict":"name"},
+                                  json={"name":record["name"],"record":json.loads(self._json_dump(remote)),"object_path":object_path},
+                                  prefer="resolution=ignore-duplicates,return=representation")
+            if not response.json():
+                raise RecordExistsError(f"Dataset '{record['name']}' already exists.")
+            if object_path:
+                self._object_paths[str(record.get("fingerprint",""))] = object_path
+        existing = super().get_dataset(record["name"])
+        if existing is None:
+            super().save_dataset(record)
+        else:
+            con = self._connect()
+            try:
+                con.execute("""UPDATE datasets SET source=?,frequency=?,assets=?,start_timestamp=?,end_timestamp=?,row_count=?,fingerprint=?,status=? WHERE name=?""",
+                            [record["source"],record["frequency"],self._json_dump(record["assets"]),str(record["start_timestamp"]),str(record["end_timestamp"]),record["row_count"],record["fingerprint"],record.get("status","registered"),record["name"]])
+            finally:
+                con.close()
+
+    def get_dataset(self, name: str) -> dict[str, Any] | None:
+        record = super().get_dataset(name)
+        if record and self._object_paths.get(str(record.get("fingerprint",""))):
+            record["object_path"] = self._object_paths[str(record["fingerprint"])]
+        return record
+
+    def list_datasets(self) -> list[dict[str, Any]]:
+        records = super().list_datasets()
+        for record in records:
+            path = self._object_paths.get(str(record.get("fingerprint","")))
+            if path:
+                record["object_path"] = path
+        return records
+
+    def save_experiment(self, record: dict[str, Any]) -> None:
+        if self._supabase_enabled:
+            response = self._rest("POST","avf_experiments",params={"on_conflict":"name"},
+                                  json={"name":record["name"],"record":json.loads(self._json_dump(record))},
+                                  prefer="resolution=ignore-duplicates,return=representation")
+            if not response.json():
+                raise RecordExistsError(f"Experiment '{record['name']}' already exists.")
+        existing = super().get_experiment(record["name"])
+        if existing is None:
+            super().save_experiment(record)
+        else:
+            con = self._connect()
+            try:
+                con.execute("""UPDATE experiments SET description=?,models=?,metrics=?,risk_measures=?,parameters=?,metadata=?,status=?,execution_result=? WHERE name=?""",
+                            [record.get("description",""),self._json_dump(record.get("models",[])),self._json_dump(record.get("metrics",[])),self._json_dump(record.get("risk_measures",[])),self._json_dump(record.get("parameters",{})),self._json_dump(record.get("metadata",{})),record.get("status","configured"),self._json_dump(record.get("execution_result",{})),record["name"]])
+            finally:
+                con.close()
+
+    def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
+        super().update_experiment_execution(name,status,result)
+        if self._supabase_enabled:
+            record = super().get_experiment(name)
+            if record is None:
+                raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
+            self._rest("POST","avf_experiments",params={"on_conflict":"name"},
+                       json={"name":name,"record":json.loads(self._json_dump(record))},
+                       prefer="resolution=merge-duplicates,return=minimal")
+
+
+
+storage = SupabaseDuckDBStorage()
