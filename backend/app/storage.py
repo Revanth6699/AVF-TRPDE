@@ -105,6 +105,13 @@ class DuckDBStorage:
 
                 connection.execute(
                     """
+                    ALTER TABLE experiments
+                    ADD COLUMN IF NOT EXISTS execution_result VARCHAR DEFAULT '{}'
+                    """
+                )
+
+                connection.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS forecasts (
                         experiment_name VARCHAR NOT NULL,
                         dataset_name VARCHAR NOT NULL,
@@ -417,7 +424,8 @@ class DuckDBStorage:
                     risk_measures,
                     parameters,
                     metadata,
-                    status
+                    status,
+                    execution_result
                 FROM experiments
                 WHERE name = ?
                 """,
@@ -436,6 +444,7 @@ class DuckDBStorage:
                 "parameters": self._json_load(row[5]),
                 "metadata": self._json_load(row[6]),
                 "status": row[7],
+                "execution_result": self._json_load(row[8] or "{}"),
             }
         finally:
             connection.close()
@@ -454,7 +463,8 @@ class DuckDBStorage:
                     risk_measures,
                     parameters,
                     metadata,
-                    status
+                    status,
+                    execution_result
                 FROM experiments
                 ORDER BY created_at
                 """
@@ -470,11 +480,41 @@ class DuckDBStorage:
                     "parameters": self._json_load(row[5]),
                     "metadata": self._json_load(row[6]),
                     "status": row[7],
+                    "execution_result": self._json_load(row[8] or "{}"),
                 }
                 for row in rows
             ]
         finally:
             connection.close()
+
+    def update_experiment_execution(
+        self,
+        name: str,
+        status: str,
+        result: dict[str, Any] | None = None,
+    ) -> None:
+        """Persist the latest experiment execution status and result."""
+        with self._write_lock:
+            connection = self._connect()
+            try:
+                cursor = connection.execute(
+                    """
+                    UPDATE experiments
+                    SET status = ?, execution_result = ?
+                    WHERE name = ?
+                    """,
+                    [
+                        status,
+                        self._json_dump(result or {}),
+                        name,
+                    ],
+                )
+                if cursor.rowcount == 0 and self.get_experiment(name) is None:
+                    raise RecordNotFoundError(
+                        f"Experiment '{name}' was not found."
+                    )
+            finally:
+                connection.close()
 
     # ------------------------------------------------------------------
     # Forecast persistence
