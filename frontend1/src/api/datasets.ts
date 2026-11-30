@@ -59,7 +59,7 @@ export async function uploadDataset(
   const response = await apiClient.post<DatasetResponse>(
     "/datasets/upload",
     form,
-    { headers: { "X-Dataset-Upload-Token": uploadToken } },
+    { headers: { "Content-Type": "multipart/form-data", "X-Dataset-Upload-Token": uploadToken } },
   );
   return response.data;
 }
