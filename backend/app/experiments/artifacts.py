@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 
-from backend.app.storage import storage
+from backend.app.storage import RecordNotFoundError, storage
 
 
 class ExperimentArtifactError(RuntimeError):
@@ -231,7 +231,7 @@ def load_experiment_metadata(
     try:
         payload = storage.download_experiment_artifact(normalized_name, "metadata.json")
         data = json.loads(payload.decode("utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError) as exc:
+    except (OSError, ValueError, UnicodeDecodeError, RecordNotFoundError) as exc:
         raise ExperimentArtifactError(
             f"Failed to load JSON artifact: {path}"
         ) from exc
@@ -264,7 +264,7 @@ def load_experiment_results(
     try:
         payload = storage.download_experiment_artifact(normalized_name, "results.parquet")
         dataframe = pd.read_parquet(BytesIO(payload))
-    except (OSError, ValueError, ImportError) as exc:
+    except (OSError, ValueError, ImportError, RecordNotFoundError) as exc:
         raise ExperimentArtifactError(
             f"Failed to load dataframe artifact: {path}"
         ) from exc
