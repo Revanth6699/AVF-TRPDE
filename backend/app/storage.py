@@ -1228,6 +1228,8 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def __init__(self, database_path: str | Path | None = None) -> None:
         self._supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
         self._supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        if bool(self._supabase_url) != bool(self._supabase_key):
+            raise StorageError("Configure both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY; refusing to start with partial persistence.")
         self._supabase_enabled = bool(self._supabase_url and self._supabase_key)
         self._object_paths: dict[str, str] = {}
         super().__init__(database_path)
@@ -1260,6 +1262,13 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def _restore_remote_records(self) -> None:
         datasets = self._rest("GET", "avf_datasets", params={"select": "record,object_path", "order": "created_at.asc"}).json()
         experiments = self._rest("GET", "avf_experiments", params={"select": "record", "order": "created_at.asc"}).json()
+        # Remote records are authoritative. Do not show stale rows left in a reused local volume.
+        con = self._connect()
+        try:
+            con.execute("DELETE FROM datasets")
+            con.execute("DELETE FROM experiments")
+        finally:
+            con.close()
         for item in datasets:
             record = item.get("record") or {}
             if not record:
