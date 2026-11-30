@@ -24,6 +24,7 @@ class PortfolioRequest(BaseModel):
     max_turnover: float = Field(gt=0.0)
     transaction_cost: float = Field(ge=0.0)
     covariance_window: int = Field(default=60, ge=20, le=1000)
+    risk_aversion: float = Field(default=3.0, gt=0.0, le=100.0)
 
 
 class PortfolioPosition(BaseModel):
