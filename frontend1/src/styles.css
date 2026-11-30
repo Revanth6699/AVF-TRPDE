@@ -9967,3 +9967,5 @@ tr:hover td { background: var(--surface-hover); }
 .experiment-ci-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 9px; }
 .experiment-ci-row span:last-child { text-align: right; font-family: var(--font-mono); }
 @media (max-width: 620px) { .experiment-chart-container { height: 250px; } .experiment-results-title-row { align-items: flex-start; flex-direction: column; } }
+
+.experiment-interpretation-metrics { margin: 8px 0 10px; padding-left: 19px; color: var(--text-secondary); font-size: 10px; line-height: 1.8; }
