@@ -30,6 +30,7 @@ export interface RiskResponse {
 
 export interface RiskBacktestResult {
   model: string;
+  asset_id: string;
   confidence_level: number;
   measure: string;
   observations: number;
@@ -37,6 +38,10 @@ export interface RiskBacktestResult {
   violation_rate: number;
   statistic: number | null;
   p_value: number | null;
+  independence_statistic: number | null;
+  independence_p_value: number | null;
+  conditional_coverage_statistic: number | null;
+  conditional_coverage_p_value: number | null;
 }
 
 export interface RiskBacktestResponse {
