@@ -68,6 +68,8 @@ class ExperimentResponse(BaseModel):
 
     status: str = "configured"
 
+    execution_result: dict[str, Any] = Field(default_factory=dict)
+
 
 class ExperimentRunRequest(BaseModel):
     """Request schema for running configured experiments."""
