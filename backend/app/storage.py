@@ -229,6 +229,13 @@ class DuckDBStorage:
     def _timestamp() -> str:
         return datetime.now(timezone.utc).isoformat()
 
+    def upload_experiment_artifact(self, experiment_name: str, filename: str, payload: bytes) -> str | None:
+        """No-op for local-only DuckDB storage; Supabase storage overrides this."""
+        return None
+
+    def download_experiment_artifact(self, experiment_name: str, filename: str) -> bytes:
+        raise RecordNotFoundError("Experiment artifact is not available in local-only storage.")
+
     # ------------------------------------------------------------------
     # Dataset persistence
     # ------------------------------------------------------------------
@@ -1230,6 +1237,8 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         self._supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
         if bool(self._supabase_url) != bool(self._supabase_key):
             raise StorageError("Configure both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY; refusing to start with partial persistence.")
+        if os.getenv("RENDER", "").lower() == "true" and not (self._supabase_url and self._supabase_key):
+            raise StorageError("Supabase persistence is required on Render. Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before starting the service.")
         self._supabase_enabled = bool(self._supabase_url and self._supabase_key)
         self._object_paths: dict[str, str] = {}
         super().__init__(database_path)
@@ -1255,6 +1264,8 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         headers = {"apikey": self._supabase_key, "Authorization": f"Bearer {self._supabase_key}", **kwargs.pop("headers", {})}
         response = requests.request(method, f"{self._supabase_url}/storage/v1/object/avf-datasets/{object_path}",
                                     headers=headers, timeout=60, **kwargs)
+        if response.status_code == 404 and method.upper() == "GET":
+            raise RecordNotFoundError(f"Supabase Storage object '{object_path}' was not found.")
         if response.status_code >= 400:
             raise StorageError(f"Supabase Storage request failed ({response.status_code}): {response.text[:500]}")
         return response
@@ -1262,11 +1273,13 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def _restore_remote_records(self) -> None:
         datasets = self._rest("GET", "avf_datasets", params={"select": "record,object_path", "order": "created_at.asc"}).json()
         experiments = self._rest("GET", "avf_experiments", params={"select": "record", "order": "created_at.asc"}).json()
-        # Remote records are authoritative. Do not show stale rows left in a reused local volume.
+        results = self._rest("GET", "avf_results", params={"select": "result_type,record", "order": "created_at.asc"}).json()
+        reports = self._rest("GET", "avf_reports", params={"select": "record", "order": "created_at.asc"}).json()
+        # Supabase is authoritative. Clear every persisted cache table before restoring it.
         con = self._connect()
         try:
-            con.execute("DELETE FROM datasets")
-            con.execute("DELETE FROM experiments")
+            for table in ("datasets", "experiments", "forecasts", "risk_results", "portfolio_results", "stress_results", "reports"):
+                con.execute(f"DELETE FROM {table}")
         finally:
             con.close()
         for item in datasets:
@@ -1289,15 +1302,116 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             record = item.get("record") or {}
             if not record:
                 continue
-            try:
-                super().save_experiment(record)
-            except RecordExistsError:
-                con = self._connect()
-                try:
-                    con.execute("""UPDATE experiments SET description=?,models=?,metrics=?,risk_measures=?,parameters=?,metadata=?,status=?,execution_result=? WHERE name=?""",
-                                [record.get("description",""),self._json_dump(record.get("models",[])),self._json_dump(record.get("metrics",[])),self._json_dump(record.get("risk_measures",[])),self._json_dump(record.get("parameters",{})),self._json_dump(record.get("metadata",{})),record.get("status","configured"),self._json_dump(record.get("execution_result",{})),record["name"]])
-                finally:
-                    con.close()
+            super().save_experiment(record)
+        restore_methods = {
+            "forecast": super().save_forecast,
+            "risk": super().save_risk,
+            "portfolio": super().save_portfolio,
+            "stress": super().save_stress_result,
+        }
+        for item in results:
+            record = item.get("record") or {}
+            restore = restore_methods.get(str(item.get("result_type", "")).lower())
+            if record and restore:
+                restore(record)
+        for item in reports:
+            record = item.get("record") or {}
+            if record:
+                super().save_report(record)
+
+    def _persist_result(self, result_type: str, record: dict[str, Any], key: str, *, upsert: bool = False) -> None:
+        if not self._supabase_enabled:
+            return
+        payload = {
+            "result_type": result_type,
+            "experiment_name": record["experiment_name"],
+            "result_key": str(record[key]),
+            "record": json.loads(self._json_dump(record)),
+        }
+        prefer = "resolution=merge-duplicates,return=minimal" if upsert else "resolution=ignore-duplicates,return=representation"
+        response = self._rest(
+            "POST", "avf_results",
+            params={"on_conflict": "result_type,experiment_name,result_key"},
+            json=payload,
+            prefer=prefer,
+        )
+        if not upsert and not response.json():
+            raise RecordExistsError(
+                f"{result_type.title()} result '{record[key]}' already exists for experiment '{record['experiment_name']}'."
+            )
+
+    def _persist_report(self, record: dict[str, Any], *, upsert: bool = False) -> None:
+        if not self._supabase_enabled:
+            return
+        prefer = "resolution=merge-duplicates,return=minimal" if upsert else "resolution=ignore-duplicates,return=representation"
+        response = self._rest(
+            "POST", "avf_reports",
+            params={"on_conflict": "experiment_name,report_type"},
+            json={
+                "experiment_name": record["experiment_name"],
+                "report_type": record["report_type"],
+                "record": json.loads(self._json_dump(record)),
+            },
+            prefer=prefer,
+        )
+        if not upsert and not response.json():
+            raise RecordExistsError(
+                f"Report '{record['report_type']}' already exists for experiment '{record['experiment_name']}'."
+            )
+
+    def save_forecast(self, record: dict[str, Any]) -> None:
+        self._persist_result("forecast", record, "model")
+        super().save_forecast(record)
+
+    def upsert_forecast(self, record: dict[str, Any]) -> None:
+        self._persist_result("forecast", record, "model", upsert=True)
+        super().upsert_forecast(record)
+
+    def save_risk(self, record: dict[str, Any]) -> None:
+        self._persist_result("risk", record, "model")
+        super().save_risk(record)
+
+    def upsert_risk(self, record: dict[str, Any]) -> None:
+        self._persist_result("risk", record, "model", upsert=True)
+        super().upsert_risk(record)
+
+    def save_portfolio(self, record: dict[str, Any]) -> None:
+        self._persist_result("portfolio", record, "strategy")
+        super().save_portfolio(record)
+
+    def save_stress_result(self, record: dict[str, Any]) -> None:
+        self._persist_result("stress", record, "strategy")
+        super().save_stress_result(record)
+
+    def save_report(self, record: dict[str, Any]) -> None:
+        self._persist_report(record)
+        super().save_report(record)
+
+    def upsert_report(self, record: dict[str, Any]) -> None:
+        self._persist_report(record, upsert=True)
+        super().upsert_report(record)
+
+    def upload_experiment_artifact(self, experiment_name: str, filename: str, payload: bytes) -> str | None:
+        if not self._supabase_enabled:
+            return None
+        safe_name = Path(experiment_name).name
+        safe_file = Path(filename).name
+        if safe_name != experiment_name or safe_file != filename or not safe_name or not safe_file:
+            raise StorageError("Invalid experiment artifact path.")
+        object_path = f"artifacts/{safe_name}/{safe_file}"
+        self._storage_request("POST", object_path, data=payload,
+                              headers={"Content-Type": "application/octet-stream", "x-upsert": "true"})
+        return object_path
+
+    def download_experiment_artifact(self, experiment_name: str, filename: str) -> bytes:
+        if not self._supabase_enabled:
+            raise RecordNotFoundError("Supabase artifact storage is not configured.")
+        safe_name = Path(experiment_name).name
+        safe_file = Path(filename).name
+        if safe_name != experiment_name or safe_file != filename or not safe_name or not safe_file:
+            raise StorageError("Invalid experiment artifact path.")
+        response = self._storage_request("GET", f"artifacts/{safe_name}/{safe_file}")
+        return response.content
 
     def upload_dataset_file(self, fingerprint: str, suffix: str, payload: bytes) -> str | None:
         if not self._supabase_enabled:
@@ -1383,14 +1497,18 @@ class SupabaseDuckDBStorage(DuckDBStorage):
                 con.close()
 
     def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
+        if not self._supabase_enabled:
+            super().update_experiment_execution(name, status, result)
+            return
+        record = super().get_experiment(name)
+        if record is None:
+            raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
+        record["status"] = status
+        record["execution_result"] = result or {}
+        self._rest("POST","avf_experiments",params={"on_conflict":"name"},
+                   json={"name":name,"record":json.loads(self._json_dump(record))},
+                   prefer="resolution=merge-duplicates,return=minimal")
         super().update_experiment_execution(name,status,result)
-        if self._supabase_enabled:
-            record = super().get_experiment(name)
-            if record is None:
-                raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
-            self._rest("POST","avf_experiments",params={"on_conflict":"name"},
-                       json={"name":name,"record":json.loads(self._json_dump(record))},
-                       prefer="resolution=merge-duplicates,return=minimal")
 
 
 

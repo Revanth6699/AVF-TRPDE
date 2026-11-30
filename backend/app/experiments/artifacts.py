@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from backend.app.storage import RecordNotFoundError, storage
 
 
 class ExperimentArtifactError(RuntimeError):
@@ -192,6 +195,17 @@ def save_experiment_artifacts(
             experiment_directory / "results.parquet",
         )
 
+    # Local files are a cache; Supabase Storage is the durable copy in production.
+    storage.upload_experiment_artifact(
+        normalized_name, "metadata.json",
+        (experiment_directory / "metadata.json").read_bytes(),
+    )
+    results_path = experiment_directory / "results.parquet"
+    if results_path.is_file():
+        storage.upload_experiment_artifact(
+            normalized_name, "results.parquet", results_path.read_bytes(),
+        )
+
     return artifacts
 
 
@@ -212,7 +226,20 @@ def load_experiment_metadata(
         / "metadata.json"
     )
 
-    return load_json_artifact(path)
+    if path.is_file():
+        return load_json_artifact(path)
+    try:
+        payload = storage.download_experiment_artifact(normalized_name, "metadata.json")
+        data = json.loads(payload.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, RecordNotFoundError) as exc:
+        raise ExperimentArtifactError(
+            f"Failed to load JSON artifact: {path}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise ExperimentArtifactError("JSON experiment artifact must contain an object.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+    return data
 
 
 def load_experiment_results(
@@ -232,7 +259,20 @@ def load_experiment_results(
         / "results.parquet"
     )
 
-    return load_dataframe_artifact(path)
+    if path.is_file():
+        return load_dataframe_artifact(path)
+    try:
+        payload = storage.download_experiment_artifact(normalized_name, "results.parquet")
+        dataframe = pd.read_parquet(BytesIO(payload))
+    except (OSError, ValueError, ImportError, RecordNotFoundError) as exc:
+        raise ExperimentArtifactError(
+            f"Failed to load dataframe artifact: {path}"
+        ) from exc
+    if not isinstance(dataframe, pd.DataFrame):
+        raise ExperimentArtifactError("Loaded artifact is not a pandas.DataFrame.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+    return dataframe
 
 
 def _prepare_path(
