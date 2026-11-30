@@ -1000,4 +1000,5 @@ def get_experiment(
             "metadata"
         ],
         status=record["status"],
+        execution_result=record.get("execution_result", {}),
     )
