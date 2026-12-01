@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Settings2,
+  Square,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -17,6 +18,7 @@ import {
   getExperiment,
   getExperiments,
   runExperiments,
+  cancelExperiment,
 } from "../api/experiments";
 import { getDatasets } from "../api/datasets";
 import ExperimentResults from "../components/ExperimentResults";
@@ -114,12 +116,14 @@ function ExperimentCard({
   onSelect,
   onRun,
   onViewResults,
+  onCancel,
 }: {
   experiment: ExperimentResponse;
   selected: boolean;
   onSelect: () => void;
   onRun: () => void;
   onViewResults: () => void;
+  onCancel: () => void;
 }) {
   return (
     <article
@@ -188,7 +192,15 @@ function ExperimentCard({
         </div>
 
         <div className="experiment-card-actions">
-          {experiment.status.toLowerCase() === "completed" && (
+          {experiment.status.toLowerCase() === "running" ? (
+            <button type="button" className="experiment-view-results" onClick={onCancel}>
+              <Square size={14} /> Stop
+            </button>
+          ) : experiment.status.toLowerCase() === "cancelling" ? (
+            <button type="button" className="experiment-view-results" disabled>
+              <RefreshCw size={14} className="spin" /> Stopping…
+            </button>
+          ) : experiment.status.toLowerCase() === "completed" && (
             <button type="button" className="experiment-view-results" onClick={onViewResults}>
               <BarChart3 size={14} /> Results
             </button>
@@ -224,6 +236,7 @@ export default function Experiments() {
   const [selectedNames, setSelectedNames] = useState<string[]>([]);
   const [viewingResults, setViewingResults] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [cancelingNames, setCancelingNames] = useState<string[]>([]);
   const [runResult, setRunResult] =
     useState<ExperimentRunResponse | null>(null);
 
@@ -259,6 +272,10 @@ export default function Experiments() {
   useEffect(() => {
     void loadExperiments();
     getDatasets().then((response) => setDatasets(response.datasets)).catch(() => setDatasets([]));
+    const poll = window.setInterval(() => {
+      void loadExperiments();
+    }, 10000);
+    return () => window.clearInterval(poll);
   }, []);
 
   const filteredExperiments = useMemo(() => {
@@ -376,6 +393,21 @@ export default function Experiments() {
       );
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleCancel(name: string) {
+    if (cancelingNames.includes(name)) return;
+    setCancelingNames((current) => [...current, name]);
+    setError("");
+    try {
+      await cancelExperiment(name);
+      await loadExperiments(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to stop the experiment.");
+      await loadExperiments();
+    } finally {
+      setCancelingNames((current) => current.filter((item) => item !== name));
     }
   }
 
@@ -633,6 +665,7 @@ export default function Experiments() {
                 void handleRun([experiment.name])
               }
               onViewResults={() => setViewingResults(experiment.name)}
+              onCancel={() => void handleCancel(experiment.name)}
             />
           ))}
         </section>

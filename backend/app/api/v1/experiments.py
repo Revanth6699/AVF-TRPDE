@@ -4,6 +4,14 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
+from backend.app.experiments.cancellation import (
+    ExperimentCancelled,
+    begin_experiment,
+    finish_experiment,
+    get_cancel_check,
+    request_experiment_cancel,
+)
+
 from backend.app.experiments.artifacts import (
     ExperimentArtifactError,
     load_experiment_results,
@@ -400,6 +408,7 @@ def _feature_columns(
 def _execute_research(
     experiment: Any,
     record: dict[str, Any],
+    cancel_check,
 ) -> dict[str, Any]:
     """
     Execute the real AVF-TRPDE walk-forward research pipeline.
@@ -413,6 +422,9 @@ def _execute_research(
             -> model predictions
             -> experiment artifacts
     """
+
+    if cancel_check():
+        raise ExperimentCancelled("Experiment stopped by user.")
 
     parameters = dict(
         experiment.parameters or {}
@@ -481,6 +493,7 @@ def _execute_research(
                 hmm_config=model_parameters["hmm_config"],
                 xgboost_config=model_parameters["xgboost_config"],
                 feature_columns=feature_columns,
+                cancel_check=cancel_check,
             )
             ablation_predictions = ablation_result.predictions.copy()
             ablation_predictions["model"] = ablation_name
@@ -508,6 +521,7 @@ def _execute_research(
                 hmm_config=model_parameters["hmm_config"],
                 xgboost_config=model_parameters["xgboost_config"],
                 feature_columns=feature_columns,
+                cancel_check=cancel_check,
             )
 
             model_predictions = result.predictions.copy()
@@ -525,6 +539,9 @@ def _execute_research(
         )
 
     import pandas as pd
+
+    if cancel_check():
+        raise ExperimentCancelled("Experiment stopped by user.")
 
     combined_predictions = pd.concat(
         predictions,
@@ -618,6 +635,9 @@ def _execute_research(
         "evaluation": evaluation,
         "status": "completed",
     }
+
+    if cancel_check():
+        raise ExperimentCancelled("Experiment stopped by user.")
 
     artifacts = save_experiment_artifacts(
         experiment.name,
@@ -792,10 +812,17 @@ def run_experiment(
                 ),
             )
 
+        if not begin_experiment(experiment_name):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Experiment '{experiment_name}' is already running.",
+            )
+
+        cancel_check = get_cancel_check(experiment_name)
         storage.update_experiment_execution(
             experiment_name,
             "running",
-            record.get("execution_result", {}),
+            {"message": "Execution started."},
         )
 
         raw_config = (
@@ -811,6 +838,10 @@ def run_experiment(
                 )
             )
         except (ValueError, TypeError) as exc:
+            finish_experiment(experiment_name)
+            storage.update_experiment_execution(
+                experiment_name, "failed", {"error": str(exc)}
+            )
             raise HTTPException(
                 status_code=(
                     status.HTTP_422_UNPROCESSABLE_ENTITY
@@ -824,10 +855,12 @@ def run_experiment(
         handlers = {
             experiment.name: (
                 lambda experiment,
-                current_record=record:
+                current_record=record,
+                current_cancel_check=cancel_check:
                 _execute_research(
                     experiment,
                     current_record,
+                    current_cancel_check,
                 )
             )
             for experiment in (
@@ -840,11 +873,21 @@ def run_experiment(
                 configuration,
                 handlers=handlers,
             )
+        except ExperimentCancelled as exc:
+            finish_experiment(experiment_name)
+            storage.update_experiment_execution(
+                experiment_name, "cancelled", {"message": str(exc)}
+            )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Experiment was stopped.",
+            ) from exc
         except (
             DatasetResolutionError,
             ValueError,
             TypeError,
         ) as exc:
+            finish_experiment(experiment_name)
             storage.update_experiment_execution(
                 experiment_name, "failed", {"error": str(exc)}
             )
@@ -858,6 +901,7 @@ def run_experiment(
                 ),
             ) from exc
         except Exception as exc:
+            finish_experiment(experiment_name)
             storage.update_experiment_execution(
                 experiment_name, "failed", {"error": str(exc)}
             )
@@ -874,11 +918,12 @@ def run_experiment(
         for item in result.results:
             storage.update_experiment_execution(
                 item.name,
-                "completed" if item.status == "success" else "failed",
+                item.status if item.status in {"completed", "cancelled", "failed"} else ("completed" if item.status == "success" else "failed"),
                 item.result if isinstance(item.result, dict) else {"error": item.error or "Execution failed."},
             )
 
         run_results.append(result)
+        finish_experiment(experiment_name)
 
     response_results: list[
         ExperimentRunResultResponse
@@ -916,10 +961,49 @@ def run_experiment(
         ),
         successful_count=successful_count,
         failed_count=failed_count,
-        all_successful=(
-            failed_count == 0
-        ),
+        all_successful=all(item.status == "success" for result in run_results for item in result.results),
         results=response_results,
+    )
+
+
+
+@router.post(
+    "/{experiment_name}/cancel",
+    response_model=ExperimentResponse,
+)
+def cancel_experiment(experiment_name: str) -> ExperimentResponse:
+    """Request cooperative cancellation of a running experiment."""
+    record = storage.get_experiment(experiment_name)
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found.")
+
+    if record.get("status") != "running":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Experiment is not running (current status: {record.get('status')}).",
+        )
+
+    # If the worker disappeared after a process restart, this also clears
+    # the persisted stale running state instead of leaving it stuck forever.
+    active_worker = request_experiment_cancel(experiment_name)
+    if not active_worker:
+        finish_experiment(experiment_name)
+    storage.update_experiment_execution(
+        experiment_name,
+        "cancelling" if active_worker else "cancelled",
+        {"message": "Stop requested. The current model fold will finish before execution exits." if active_worker else "The previous worker is no longer active; stale running status was cleared."},
+    )
+    updated = storage.get_experiment(experiment_name)
+    return ExperimentResponse(
+        name=updated["name"],
+        description=updated["description"],
+        models=updated["models"],
+        metrics=updated["metrics"],
+        risk_measures=updated["risk_measures"],
+        parameters=updated["parameters"],
+        metadata=updated["metadata"],
+        status=updated["status"],
+        execution_result=updated.get("execution_result", {}),
     )
 
 

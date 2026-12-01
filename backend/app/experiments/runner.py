@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from backend.app.experiments.configuration import ExperimentConfiguration
+from backend.app.experiments.cancellation import ExperimentCancelled
 
 
 class ExperimentRunnerError(RuntimeError):
@@ -34,7 +35,7 @@ class ExperimentRunSummary:
 
     @property
     def all_successful(self) -> bool:
-        return self.failed_count == 0
+        return all(result.status == "success" for result in self.results)
 
 
 class ExperimentRunner:
@@ -83,6 +84,14 @@ class ExperimentRunner:
                     )
                 )
 
+            except ExperimentCancelled as exc:
+                results.append(
+                    ExperimentRunResult(
+                        name=name,
+                        status="cancelled",
+                        error=str(exc),
+                    )
+                )
             except Exception as exc:
                 results.append(
                     ExperimentRunResult(
