@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastapi import APIRouter, HTTPException, status
+
 from backend.app.experiments.cancellation import (
     ExperimentCancelled,
     begin_experiment,
@@ -9,8 +11,6 @@ from backend.app.experiments.cancellation import (
     get_cancel_check,
     request_experiment_cancel,
 )
-
-from fastapi import APIRouter, HTTPException, status
 
 from backend.app.experiments.artifacts import (
     ExperimentArtifactError,
@@ -882,7 +882,6 @@ def run_experiment(
             TypeError,
         ) as exc:
             finish_experiment(experiment_name)
-            finish_experiment(experiment_name)
             storage.update_experiment_execution(
                 experiment_name, "failed", {"error": str(exc)}
             )
@@ -896,6 +895,7 @@ def run_experiment(
                 ),
             ) from exc
         except Exception as exc:
+            finish_experiment(experiment_name)
             storage.update_experiment_execution(
                 experiment_name, "failed", {"error": str(exc)}
             )
