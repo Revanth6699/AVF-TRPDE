@@ -832,6 +832,10 @@ def run_experiment(
                 )
             )
         except (ValueError, TypeError) as exc:
+            finish_experiment(experiment_name)
+            storage.update_experiment_execution(
+                experiment_name, "failed", {"error": str(exc)}
+            )
             raise HTTPException(
                 status_code=(
                     status.HTTP_422_UNPROCESSABLE_ENTITY
@@ -908,7 +912,7 @@ def run_experiment(
         for item in result.results:
             storage.update_experiment_execution(
                 item.name,
-                "completed" if item.status == "success" else "failed",
+                item.status if item.status in {"completed", "cancelled", "failed"} else ("completed" if item.status == "success" else "failed"),
                 item.result if isinstance(item.result, dict) else {"error": item.error or "Execution failed."},
             )
 
@@ -977,8 +981,9 @@ def cancel_experiment(experiment_name: str) -> ExperimentResponse:
 
     # If the worker disappeared after a process restart, this also clears
     # the persisted stale running state instead of leaving it stuck forever.
-    request_experiment_cancel(experiment_name)
-    finish_experiment(experiment_name)
+    active_worker = request_experiment_cancel(experiment_name)
+    if not active_worker:
+        finish_experiment(experiment_name)
     storage.update_experiment_execution(
         experiment_name,
         "cancelled",
