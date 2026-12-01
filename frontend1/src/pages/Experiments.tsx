@@ -196,6 +196,10 @@ function ExperimentCard({
             <button type="button" className="experiment-view-results" onClick={onCancel}>
               <Square size={14} /> Stop
             </button>
+          ) : experiment.status.toLowerCase() === "cancelling" ? (
+            <button type="button" className="experiment-view-results" disabled>
+              <RefreshCw size={14} className="spin" /> Stopping…
+            </button>
           ) : experiment.status.toLowerCase() === "completed" && (
             <button type="button" className="experiment-view-results" onClick={onViewResults}>
               <BarChart3 size={14} /> Results
