@@ -540,6 +540,9 @@ def _execute_research(
 
     import pandas as pd
 
+    if cancel_check():
+        raise ExperimentCancelled("Experiment stopped by user.")
+
     combined_predictions = pd.concat(
         predictions,
         ignore_index=True,
@@ -632,6 +635,9 @@ def _execute_research(
         "evaluation": evaluation,
         "status": "completed",
     }
+
+    if cancel_check():
+        raise ExperimentCancelled("Experiment stopped by user.")
 
     artifacts = save_experiment_artifacts(
         experiment.name,
