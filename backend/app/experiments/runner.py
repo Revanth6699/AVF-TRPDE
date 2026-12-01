@@ -106,7 +106,7 @@ class ExperimentRunner:
             for result in results
         )
 
-        failed_count = sum(result.status == "failed" for result in results)
+        failed_count = len(results) - successful_count
 
         return ExperimentRunSummary(
             experiment_count=len(results),
