@@ -35,7 +35,7 @@ class ExperimentRunSummary:
 
     @property
     def all_successful(self) -> bool:
-        return self.failed_count == 0
+        return all(result.status == "success" for result in self.results)
 
 
 class ExperimentRunner:
