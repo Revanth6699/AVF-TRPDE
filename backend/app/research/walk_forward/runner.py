@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Literal
 
+from backend.app.experiments.cancellation import ExperimentCancelled
+
 import numpy as np
 import pandas as pd
 
@@ -148,6 +150,7 @@ class WalkForwardRunner:
         self,
         dataframe: pd.DataFrame,
         predict: PredictionFunction,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> WalkForwardRunResult:
         """
         Execute a supplied prediction function across all folds.
@@ -184,6 +187,8 @@ class WalkForwardRunner:
         prediction_frames: list[pd.DataFrame] = []
 
         for fold in folds:
+            if cancel_check is not None and cancel_check():
+                raise ExperimentCancelled("Experiment stopped by user.")
             train_data, test_data = self._select_fold_data(
                 dataframe,
                 fold,
@@ -246,6 +251,7 @@ class WalkForwardRunner:
         hmm_config: HMMConfig | None = None,
         xgboost_config: XGBoostConfig | None = None,
         feature_columns: tuple[str, ...] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> WalkForwardResearchResult:
         """
         Execute one locked AVF-TRPDE volatility model.
@@ -345,6 +351,7 @@ class WalkForwardRunner:
         result = self.run(
             dataframe=dataframe,
             predict=predict,
+            cancel_check=cancel_check,
         )
 
         predictions = result.predictions.copy()
@@ -377,6 +384,7 @@ class WalkForwardRunner:
         hmm_config: HMMConfig | None = None,
         xgboost_config: XGBoostConfig | None = None,
         feature_columns: tuple[str, ...] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> AblationResult:
         """
         Execute one locked ablation experiment.
@@ -535,6 +543,7 @@ class WalkForwardRunner:
         result = self.run(
             dataframe=dataframe,
             predict=predict,
+            cancel_check=cancel_check,
         )
 
         predictions = result.predictions.copy()
