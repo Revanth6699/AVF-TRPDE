@@ -955,9 +955,7 @@ def run_experiment(
         ),
         successful_count=successful_count,
         failed_count=failed_count,
-        all_successful=(
-            failed_count == 0
-        ),
+        all_successful=all(item.status == "success" for result in run_results for item in result.results),
         results=response_results,
     )
 
@@ -986,8 +984,8 @@ def cancel_experiment(experiment_name: str) -> ExperimentResponse:
         finish_experiment(experiment_name)
     storage.update_experiment_execution(
         experiment_name,
-        "cancelled",
-        {"message": "Stop requested. Any active fold will exit at its next cancellation checkpoint."},
+        "cancelling" if active_worker else "cancelled",
+        {"message": "Stop requested. The current model fold will finish before execution exits." if active_worker else "The previous worker is no longer active; stale running status was cleared."},
     )
     updated = storage.get_experiment(experiment_name)
     return ExperimentResponse(
