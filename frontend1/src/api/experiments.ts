@@ -97,3 +97,10 @@ export async function getExperimentPredictions(name: string): Promise<Experiment
   );
   return response.data.predictions;
 }
+
+export async function cancelExperiment(name: string): Promise<ExperimentResponse> {
+  const response = await apiClient.post<ExperimentResponse>(
+    `/experiments/${encodeURIComponent(name)}/cancel`,
+  );
+  return response.data;
+}
