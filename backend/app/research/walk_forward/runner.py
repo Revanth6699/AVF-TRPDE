@@ -184,15 +184,45 @@ class WalkForwardRunner:
                 "Walk-forward splitter produced no folds."
             )
 
+        # Parse and sort once. Rebuilding full-data masks and sorting both
+        # slices for every fold made preprocessing O(rows * folds).
+        ordered_data = (
+            dataframe.assign(
+                timestamp=pd.to_datetime(dataframe["timestamp"], errors="coerce")
+            )
+            .sort_values(["timestamp", "asset_id"], kind="mergesort")
+            .reset_index(drop=True)
+        )
+        ordered_timestamps = ordered_data["timestamp"].to_numpy(
+            dtype="datetime64[ns]"
+        )
+
         prediction_frames: list[pd.DataFrame] = []
 
         for fold in folds:
             if cancel_check is not None and cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
-            train_data, test_data = self._select_fold_data(
-                dataframe,
-                fold,
-            )
+
+            train_start = int(np.searchsorted(
+                ordered_timestamps, fold.train_start.to_datetime64(), side="left"
+            ))
+            train_stop = int(np.searchsorted(
+                ordered_timestamps, fold.train_end.to_datetime64(), side="right"
+            ))
+            test_start = int(np.searchsorted(
+                ordered_timestamps, fold.test_start.to_datetime64(), side="left"
+            ))
+            test_stop = int(np.searchsorted(
+                ordered_timestamps, fold.test_end.to_datetime64(), side="right"
+            ))
+
+            train_data = ordered_data.iloc[train_start:train_stop].copy()
+            test_data = ordered_data.iloc[test_start:test_stop].copy()
+
+            if train_data.empty or test_data.empty:
+                raise WalkForwardRunnerError(
+                    f"Fold {fold.fold_id} produced an empty training or test window."
+                )
 
             predictions = predict(
                 train_data,
