@@ -57,6 +57,25 @@ def test_experiment_executor_runs_locked_a0_to_a3_ablations(monkeypatch) -> None
         "save_experiment_artifacts",
         fake_save_artifacts,
     )
+    risk_points = [
+        {
+            "timestamp": pd.Timestamp("2026-01-01") + pd.Timedelta(days=index),
+            "asset_id": "SYNTH",
+            "var_95": 0.02,
+            "var_99": 0.03,
+            "es_95": 0.025,
+            "actual_return": -0.01 if index == 1 else 0.005,
+            "forecast_volatility": 0.01,
+            "history_count": 100 + index,
+        }
+        for index in range(3)
+    ]
+    monkeypatch.setattr(
+        experiment_api,
+        "calculate_fhs_risk_points",
+        lambda *args, **kwargs: risk_points,
+    )
+    monkeypatch.setattr(experiment_api.storage, "upsert_risk", lambda record: None)
 
     records = {}
 
@@ -72,6 +91,13 @@ def test_experiment_executor_runs_locked_a0_to_a3_ablations(monkeypatch) -> None
         experiment_api.storage,
         "get_experiment",
         lambda name: records.get(name),
+    )
+    monkeypatch.setattr(
+        experiment_api.storage,
+        "update_experiment_execution",
+        lambda name, status, result=None: records[name].update(
+            {"status": status, "execution_result": result or {}}
+        ),
     )
 
     created = experiment_api.create_experiment(
@@ -96,18 +122,29 @@ def test_experiment_executor_runs_locked_a0_to_a3_ablations(monkeypatch) -> None
     )
     assert created.status == "configured"
 
+    from fastapi import BackgroundTasks
+
+    background_tasks = BackgroundTasks()
     run_response = experiment_api.run_experiment(
-        ExperimentRunRequest(experiment_names=["ablation-smoke"])
+        ExperimentRunRequest(experiment_names=["ablation-smoke"]),
+        background_tasks,
     )
 
-    assert run_response.all_successful is True
-    assert run_response.successful_count == 1
+    assert run_response.all_successful is False
+    assert run_response.successful_count == 0
     assert run_response.failed_count == 0
-    assert len(run_response.results) == 1
+    assert run_response.results[0].status == "running"
+    assert len(background_tasks.tasks) == 1
 
-    result = run_response.results[0].result
+    # Execute the queued worker explicitly in this unit test.
+    for task in background_tasks.tasks:
+        task.func(*task.args, **task.kwargs)
+
+    result = records["ablation-smoke"]["execution_result"]
+    assert records["ablation-smoke"]["status"] == "completed"
     assert result["status"] == "completed"
-    assert result["risk_analysis"]["status"] == "not_implemented"
+    assert result["risk_analysis"]["status"] == "completed"
+    assert result["risk_analysis"]["models"]
     assert result["ablations_executed"] == ["A0", "A1", "A2", "A3"]
     assert result["models_executed"] == ["A0", "A1", "A2", "A3"]
     assert result["prediction_rows"] == 20
