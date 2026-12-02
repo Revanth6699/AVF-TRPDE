@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
@@ -228,44 +229,42 @@ def _resolve_registered_dataset(
 
 def _build_research_runner(
     parameters: dict[str, Any],
+    *,
+    observation_count: int | None = None,
 ) -> WalkForwardRunner:
-    """Build the locked chronological walk-forward runner."""
+    """Build a bounded-cost chronological walk-forward runner.
 
-    train_size = _parameter_int(
-        parameters,
-        "train_size",
-        120,
+    Large datasets use a deterministic evaluation stride instead of
+    fitting every model once per observation. Explicit step_size overrides
+    the automatic stride; max_walk_forward_folds controls its default budget.
+    """
+
+    observation_count = max(0, int(observation_count or 0))
+    default_train_size = (
+        min(2_000, max(120, observation_count // 10))
+        if observation_count
+        else 120
     )
+    train_size = _parameter_int(parameters, "train_size", default_train_size)
+    test_size = _parameter_int(parameters, "test_size", 1)
 
-    test_size = _parameter_int(
-        parameters,
-        "test_size",
-        1,
-    )
+    if "step_size" in parameters:
+        step_size = _parameter_int(parameters, "step_size", 1)
+    else:
+        max_folds = _parameter_int(parameters, "max_walk_forward_folds", 250)
+        if max_folds < 1 or max_folds > 5_000:
+            raise ValueError("max_walk_forward_folds must be between 1 and 5000.")
+        available_origins = max(0, observation_count - train_size - test_size)
+        step_size = max(1, math.ceil(available_origins / max_folds))
 
-    step_size = _parameter_int(
-        parameters,
-        "step_size",
-        1,
-    )
-
-    expanding = bool(
-        parameters.get(
-            "expanding",
-            False,
-        )
-    )
-
+    expanding = bool(parameters.get("expanding", False))
     splitter = WalkForwardSplitter(
         train_size=train_size,
         test_size=test_size,
         step_size=step_size,
         expanding=expanding,
     )
-
-    return WalkForwardRunner(
-        splitter
-    )
+    return WalkForwardRunner(splitter)
 
 
 def _build_model_parameters(
@@ -296,7 +295,7 @@ def _build_model_parameters(
         n_iter=_parameter_int(
             parameters,
             "hmm_n_iter",
-            300,
+            100,
         ),
         tol=_parameter_float(
             parameters,
@@ -319,12 +318,12 @@ def _build_model_parameters(
         n_estimators=_parameter_int(
             parameters,
             "xgb_n_estimators",
-            100,
+            60,
         ),
         max_depth=_parameter_int(
             parameters,
             "xgb_max_depth",
-            6,
+            4,
         ),
         learning_rate=_parameter_float(
             parameters,
@@ -449,7 +448,8 @@ def _execute_research(
     )
 
     runner = _build_research_runner(
-        parameters
+        parameters,
+        observation_count=int(research_dataframe["timestamp"].nunique()),
     )
 
     model_parameters = _build_model_parameters(
