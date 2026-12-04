@@ -7,7 +7,6 @@ import pandas as pd
 
 from backend.app.experiments.cancellation import ExperimentCancelled
 from backend.app.risk.expected_shortfall import calculate_es_95
-from backend.app.risk.filtered_historical import FilteredHistoricalSimulation
 from backend.app.risk.var import calculate_var_95, calculate_var_99
 
 
@@ -114,8 +113,7 @@ def calculate_fhs_risk_points(
         )
         # Keep primitive arrays rather than rebuilding and refitting a
         # DataFrame-backed FHS object at every forecast origin.
-        history_returns: list[float] = []
-        history_volatility: list[float] = []
+        standardized_history: list[float] = []
 
         for row_index, row in asset_frame.iterrows():
             if cancel_check is not None and cancel_check():
@@ -126,11 +124,8 @@ def calculate_fhs_risk_points(
             actual_return = float(row["target_return"])
 
             # Only strictly prior OOS residuals are eligible for this forecast.
-            if len(history_returns) >= min_observations:
-                standardized_returns = (
-                    np.asarray(history_returns, dtype=float)
-                    / np.asarray(history_volatility, dtype=float)
-                )
+            if len(standardized_history) >= min_observations:
+                standardized_returns = np.asarray(standardized_history, dtype=float)
                 rng = np.random.default_rng(
                     random_state + asset_index * 100_003 + row_index
                 )
@@ -154,13 +149,12 @@ def calculate_fhs_risk_points(
                             "es_95": float(es_95.expected_shortfall),
                             "actual_return": actual_return,
                             "forecast_volatility": forecast_volatility,
-                            "history_count": len(history_returns),
+                            "history_count": len(standardized_history),
                         }
                     )
 
             # Append only after today's risk forecast to avoid look-ahead bias.
-            history_returns.append(actual_return)
-            history_volatility.append(forecast_volatility)
+            standardized_history.append(actual_return / forecast_volatility)
 
     if not risk_points:
         raise RiskPipelineError(
