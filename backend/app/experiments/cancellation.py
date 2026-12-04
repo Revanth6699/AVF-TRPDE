@@ -40,3 +40,9 @@ def request_experiment_cancel(name: str) -> bool:
 def finish_experiment(name: str) -> None:
     with _lock:
         _active.pop(name, None)
+
+
+def has_active_worker(name: str) -> bool:
+    """Return whether this process still owns a worker for the experiment."""
+    with _lock:
+        return name in _active
