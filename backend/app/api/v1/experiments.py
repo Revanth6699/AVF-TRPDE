@@ -254,9 +254,9 @@ def _build_research_runner(
     if "step_size" in parameters:
         step_size = _parameter_int(parameters, "step_size", 1)
     else:
-        max_folds = _parameter_int(parameters, "max_walk_forward_folds", 250)
-        if max_folds < 1 or max_folds > 5_000:
-            raise ValueError("max_walk_forward_folds must be between 1 and 5000.")
+        max_folds = _parameter_int(parameters, "max_walk_forward_folds", 1_000)
+        if max_folds < 1 or max_folds > 10_000:
+            raise ValueError("max_walk_forward_folds must be between 1 and 10000.")
         available_origins = max(0, observation_count - train_size - test_size)
         step_size = max(1, math.ceil(available_origins / max_folds))
 
@@ -587,7 +587,7 @@ def _execute_research(
         n_bootstrap=_parameter_int(
             parameters,
             "bootstrap_samples",
-            1_000,
+            2_000,
         ),
         confidence_level=_parameter_float(
             parameters,
@@ -613,10 +613,10 @@ def _execute_research(
 
     if requested_risk:
         risk_analysis["status"] = "completed"
-        min_risk_observations = _parameter_int(parameters, "risk_min_observations", 100)
-        risk_simulations = _parameter_int(parameters, "risk_simulations", 5000)
-        if risk_simulations < 100:
-            raise ValueError("risk_simulations must be at least 100.")
+        min_risk_observations = _parameter_int(parameters, "risk_min_observations", 250)
+        risk_simulations = _parameter_int(parameters, "risk_simulations", 20_000)
+        if risk_simulations < 100 or risk_simulations > 100_000:
+            raise ValueError("risk_simulations must be between 100 and 100000.")
         risk_seed = _parameter_int(parameters, "risk_random_state", 42)
         for model_index, model in enumerate(model_results):
             model_frame = combined_predictions.loc[
@@ -635,6 +635,7 @@ def _execute_research(
                 min_observations=min_risk_observations,
                 n_simulations=risk_simulations,
                 random_state=risk_seed + model_index * 1009,
+                cancel_check=cancel_check,
             )
             storage.upsert_risk({
                 "experiment_name": experiment.name,

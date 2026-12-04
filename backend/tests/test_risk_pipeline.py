@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backend.app.experiments.cancellation import ExperimentCancelled
 from backend.app.risk.pipeline import (
     RiskPipelineError,
     calculate_fhs_risk_points,
@@ -153,3 +154,34 @@ def test_next_day_return_alignment_columns_are_never_xgboost_features() -> None:
             features,
             feature_columns=("return", "target_return"),
         )
+
+
+
+def test_fhs_risk_evaluation_checks_cancellation_between_forecasts() -> None:
+    frame = _predictions(rows=105)
+    with pytest.raises(ExperimentCancelled, match="risk evaluation"):
+        calculate_fhs_risk_points(
+            frame,
+            assets=["AAA"],
+            start_timestamp=frame["target_timestamp"].min(),
+            end_timestamp=frame["target_timestamp"].max(),
+            min_observations=100,
+            n_simulations=1_000,
+            cancel_check=lambda: True,
+        )
+
+
+def test_fhs_handles_larger_history_without_rebuilding_history_frames() -> None:
+    frame = _predictions(rows=320)
+    points = calculate_fhs_risk_points(
+        frame,
+        assets=["AAA"],
+        start_timestamp=frame["target_timestamp"].min(),
+        end_timestamp=frame["target_timestamp"].max(),
+        min_observations=250,
+        n_simulations=2_000,
+        random_state=9,
+    )
+    assert len(points) == 70
+    assert points[0]["history_count"] == 250
+    assert points[-1]["history_count"] == 319
