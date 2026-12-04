@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
 
+from backend.app.experiments.cancellation import ExperimentCancelled
 from backend.app.risk.expected_shortfall import calculate_es_95
 from backend.app.risk.filtered_historical import FilteredHistoricalSimulation
 from backend.app.risk.var import calculate_var_95, calculate_var_99
@@ -31,6 +32,7 @@ def calculate_fhs_risk_points(
     min_observations: int = 100,
     n_simulations: int = 10_000,
     random_state: int = 42,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Generate expanding-window FHS VaR/ES forecasts independently per asset.
 
@@ -110,27 +112,34 @@ def calculate_fhs_risk_points(
             .sort_values("target_timestamp", kind="mergesort")
             .reset_index(drop=True)
         )
-        history: list[dict[str, Any]] = []
+        # Keep primitive arrays rather than rebuilding and refitting a
+        # DataFrame-backed FHS object at every forecast origin.
+        history_returns: list[float] = []
+        history_volatility: list[float] = []
 
         for row_index, row in asset_frame.iterrows():
+            if cancel_check is not None and cancel_check():
+                raise ExperimentCancelled("Experiment stopped by user during risk evaluation.")
+
             forecast_timestamp = row["target_timestamp"]
             forecast_volatility = float(row["prediction"])
             actual_return = float(row["target_return"])
 
-            # Build the forecast distribution from strictly prior OOS
-            # standardized returns. Do not append this row until afterward.
-            if len(history) >= min_observations:
-                history_frame = pd.DataFrame(history)
-                fhs = FilteredHistoricalSimulation(
-                    min_observations=min_observations,
-                    random_state=random_state + asset_index * 100_003 + row_index,
+            # Only strictly prior OOS residuals are eligible for this forecast.
+            if len(history_returns) >= min_observations:
+                standardized_returns = (
+                    np.asarray(history_returns, dtype=float)
+                    / np.asarray(history_volatility, dtype=float)
                 )
-                standardized_returns = fhs.fit(history_frame)
-                simulated_returns = fhs.simulate(
+                rng = np.random.default_rng(
+                    random_state + asset_index * 100_003 + row_index
+                )
+                sampled = rng.choice(
                     standardized_returns,
-                    forecast_volatility,
-                    n_simulations=n_simulations,
+                    size=n_simulations,
+                    replace=True,
                 )
+                simulated_returns = forecast_volatility * sampled
                 var_95 = calculate_var_95(simulated_returns)
                 var_99 = calculate_var_99(simulated_returns)
                 es_95 = calculate_es_95(simulated_returns)
@@ -145,19 +154,13 @@ def calculate_fhs_risk_points(
                             "es_95": float(es_95.expected_shortfall),
                             "actual_return": actual_return,
                             "forecast_volatility": forecast_volatility,
-                            "history_count": len(history),
+                            "history_count": len(history_returns),
                         }
                     )
 
-            # Add the realized observation only after today's risk forecast.
-            history.append(
-                {
-                    "timestamp": forecast_timestamp,
-                    "asset_id": asset_id,
-                    "return": actual_return,
-                    "forecast_volatility": forecast_volatility,
-                }
-            )
+            # Append only after today's risk forecast to avoid look-ahead bias.
+            history_returns.append(actual_return)
+            history_volatility.append(forecast_volatility)
 
     if not risk_points:
         raise RiskPipelineError(
