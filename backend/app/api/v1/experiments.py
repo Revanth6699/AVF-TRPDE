@@ -812,18 +812,31 @@ def create_experiment(
 
 
 def _reconcile_stale_cancellation(record: dict[str, Any]) -> dict[str, Any]:
-    """Finalize a cancellation whose in-process worker no longer exists.
+    """Reconcile persisted execution states whose in-process worker is gone.
 
-    Cancellation events are process-local. After a Render restart or deploy,
-    a persisted cancelling record can outlive its worker. Reconcile it on
-    reads so the UI does not remain in Stopping forever.
+    Worker ownership is process-local. After a Render restart or deploy, a
+    persisted running/cancelling record can outlive its worker. Reconcile it
+    on reads so the UI never presents a phantom active execution.
     """
     name = str(record.get("name", ""))
-    if record.get("status") == "cancelling" and name and not has_active_worker(name):
+    current_status = record.get("status")
+    if (
+        current_status in {"running", "cancelling"}
+        and name
+        and not has_active_worker(name)
+    ):
+        message = (
+            "Cancellation finalized because the worker is no longer active."
+            if current_status == "cancelling"
+            else (
+                "Execution marked cancelled because the previous worker is no "
+                "longer active. No execution results were produced."
+            )
+        )
         storage.update_experiment_execution(
             name,
             "cancelled",
-            {"message": "Cancellation finalized because the worker is no longer active."},
+            {"message": message},
         )
         refreshed = storage.get_experiment(name)
         if refreshed is not None:
