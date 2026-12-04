@@ -21,3 +21,51 @@ def test_experiment_can_be_cancelled_and_released():
 
 def test_cancel_missing_worker_is_safe():
     assert request_experiment_cancel("not-running") is False
+
+
+
+def test_stale_running_experiment_is_reconciled(monkeypatch):
+    from backend.app.api.v1 import experiments as experiments_api
+
+    record = {"name": "stale-run", "status": "running"}
+    refreshed = {
+        **record,
+        "status": "cancelled",
+        "execution_result": {
+            "message": "Execution marked cancelled because the previous worker is no longer active."
+        },
+    }
+    updates = []
+
+    monkeypatch.setattr(experiments_api, "has_active_worker", lambda name: False)
+    monkeypatch.setattr(
+        experiments_api.storage,
+        "update_experiment_execution",
+        lambda name, status, payload: updates.append((name, status, payload)),
+    )
+    monkeypatch.setattr(
+        experiments_api.storage,
+        "get_experiment",
+        lambda name: refreshed,
+    )
+
+    result = experiments_api._reconcile_stale_cancellation(record)
+
+    assert result["status"] == "cancelled"
+    assert updates and updates[0][0:2] == ("stale-run", "cancelled")
+    assert "No execution results were produced" in updates[0][2]["message"]
+
+
+def test_active_running_experiment_is_not_reconciled(monkeypatch):
+    from backend.app.api.v1 import experiments as experiments_api
+
+    record = {"name": "active-run", "status": "running"}
+
+    monkeypatch.setattr(experiments_api, "has_active_worker", lambda name: True)
+    monkeypatch.setattr(
+        experiments_api.storage,
+        "update_experiment_execution",
+        lambda *args: (_ for _ in ()).throw(AssertionError("active run must not be changed")),
+    )
+
+    assert experiments_api._reconcile_stale_cancellation(record) is record
