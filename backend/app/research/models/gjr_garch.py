@@ -110,18 +110,73 @@ class GJRGARCH:
             rescale=False,
         )
 
-        try:
-            fit_result = model.fit(
-                disp="off",
+        # SLSQP can stop at a line-search failure for long, low-volatility
+        # intraday series even when the likelihood is otherwise well behaved.
+        # Retry from deterministic, admissible GJR-GARCH starting values before
+        # declaring the model unusable. The model specification is unchanged.
+        sample_variance = float(np.var(scaled_returns, ddof=1))
+        if not np.isfinite(sample_variance) or sample_variance <= 0:
+            raise GJRGARCHError(
+                "GJR-GARCH requires returns with positive finite variance."
             )
-        except Exception as exc:
-            raise GJRGARCHError(
-                f"GJR-GARCH fitting failed: {exc}"
-            ) from exc
 
-        if fit_result.convergence_flag != 0:
+        mean_start = float(np.mean(scaled_returns))
+        start_values = (
+            np.asarray(
+                [
+                    mean_start,
+                    max(sample_variance * 0.025, 1e-10),
+                    0.05,
+                    0.04,
+                    0.88,
+                ],
+                dtype=float,
+            ),
+            np.asarray(
+                [
+                    mean_start,
+                    max(sample_variance * 0.03, 1e-10),
+                    0.08,
+                    0.04,
+                    0.86,
+                ],
+                dtype=float,
+            ),
+        )
+
+        fit_result = None
+        failures: list[str] = []
+        for attempt, starting_values in enumerate((None, *start_values), start=1):
+            fit_kwargs = {
+                "disp": "off",
+                "show_warning": False,
+                "options": {"maxiter": 5000, "ftol": 1e-8},
+            }
+            if starting_values is not None:
+                fit_kwargs["starting_values"] = starting_values
+
+            try:
+                candidate = model.fit(**fit_kwargs)
+            except Exception as exc:
+                failures.append(f"attempt {attempt}: {exc}")
+                continue
+
+            if candidate.convergence_flag == 0:
+                fit_result = candidate
+                break
+
+            optimizer_result = getattr(candidate, "optimization_result", None)
+            optimizer_message = getattr(optimizer_result, "message", "unknown optimizer status")
+            failures.append(
+                f"attempt {attempt}: convergence flag "
+                f"{candidate.convergence_flag} ({optimizer_message})"
+            )
+
+        if fit_result is None:
+            detail = "; ".join(failures)
             raise GJRGARCHError(
-                "GJR-GARCH optimizer did not converge."
+                "GJR-GARCH optimizer did not converge after 3 deterministic "
+                f"attempts. {detail}"
             )
 
         self._model = model
