@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 from backend.app.experiments.cancellation import (
     ExperimentCancelled,
@@ -29,6 +29,9 @@ from backend.app.research.integration.dataset_resolver import (
 from backend.app.research.evaluation.walk_forward_evaluation import (
     evaluate_walk_forward_predictions,
 )
+from backend.app.risk.pipeline import calculate_fhs_risk_points
+from backend.app.risk.kupiec import kupiec_unconditional_coverage
+from backend.app.risk.christoffersen import christoffersen_test
 from backend.app.research.regimes.hmm import HMMConfig
 from backend.app.research.models.xgboost import XGBoostConfig
 from backend.app.research.walk_forward.runner import (
@@ -598,6 +601,87 @@ def _execute_research(
         ),
     )
 
+    risk_analysis: dict[str, Any] = {
+        "status": "not_requested",
+        "models": {},
+    }
+    requested_risk = {str(item).strip().upper() for item in experiment.risk_measures}
+    supported_risk = {"VAR95", "VAR99", "ES95"}
+    unsupported_risk = sorted(requested_risk - supported_risk)
+    if unsupported_risk:
+        raise ValueError("Unsupported risk measures: " + ", ".join(unsupported_risk))
+
+    if requested_risk:
+        risk_analysis["status"] = "completed"
+        min_risk_observations = _parameter_int(parameters, "risk_min_observations", 100)
+        risk_simulations = _parameter_int(parameters, "risk_simulations", 5000)
+        if risk_simulations < 100:
+            raise ValueError("risk_simulations must be at least 100.")
+        risk_seed = _parameter_int(parameters, "risk_random_state", 42)
+        for model_index, model in enumerate(model_results):
+            model_frame = combined_predictions.loc[
+                combined_predictions["model"].astype(str) == str(model)
+            ].copy()
+            risk_input = model_frame.loc[
+                :, ["target_timestamp", "asset_id", "target_return", "prediction"]
+            ]
+            if risk_input.empty:
+                raise ValueError(f"No aligned forecast rows available for risk model '{model}'.")
+            risk_points = calculate_fhs_risk_points(
+                risk_input,
+                assets=sorted(risk_input["asset_id"].astype(str).str.upper().unique().tolist()),
+                start_timestamp=risk_input["target_timestamp"].min(),
+                end_timestamp=risk_input["target_timestamp"].max(),
+                min_observations=min_risk_observations,
+                n_simulations=risk_simulations,
+                random_state=risk_seed + model_index * 1009,
+            )
+            storage.upsert_risk({
+                "experiment_name": experiment.name,
+                "dataset_name": dataset_name,
+                "model": str(model),
+                "risk_points": risk_points,
+                "observation_count": len(risk_points),
+                "asset_count": len({point["asset_id"] for point in risk_points}),
+                "status": "completed",
+            })
+            model_backtests = []
+            risk_frame = pd.DataFrame(risk_points)
+            for asset_id, asset_frame in risk_frame.groupby("asset_id", sort=True):
+                if len(asset_frame) < 2:
+                    continue
+                actual_returns = asset_frame["actual_return"].to_numpy(dtype=float)
+                for confidence_level, column in ((0.95, "var_95"), (0.99, "var_99")):
+                    var_losses = asset_frame[column].to_numpy(dtype=float)
+                    kupiec = kupiec_unconditional_coverage(actual_returns, var_losses, confidence_level)
+                    christoffersen = christoffersen_test(actual_returns, var_losses, confidence_level)
+                    model_backtests.append({
+                        "asset_id": str(asset_id),
+                        "measure": f"VaR{int(confidence_level * 100)}",
+                        "observations": kupiec.observation_count,
+                        "violations": kupiec.exception_count,
+                        "violation_rate": kupiec.observed_exception_rate,
+                        "kupiec_lr": kupiec.lr_statistic,
+                        "kupiec_p_value": kupiec.p_value,
+                        "christoffersen_independence_lr": christoffersen.lr_independence,
+                        "christoffersen_independence_p_value": christoffersen.independence_p_value,
+                        "christoffersen_conditional_coverage_lr": christoffersen.lr_conditional_coverage,
+                        "christoffersen_conditional_coverage_p_value": christoffersen.conditional_coverage_p_value,
+                    })
+            risk_analysis["models"][str(model)] = {
+                "status": "completed",
+                "risk_points": len(risk_points),
+                "asset_count": len({point["asset_id"] for point in risk_points}),
+                "mean_var_95": float(risk_frame["var_95"].mean()),
+                "mean_var_99": float(risk_frame["var_99"].mean()),
+                "mean_es_95": float(risk_frame["es_95"].mean()),
+                "backtests": model_backtests,
+                "backtest_warning": (
+                    "Backtest sample is limited to sampled out-of-sample walk-forward origins; "
+                    "interpret 99% VaR tests cautiously when expected exceptions are low."
+                ),
+            }
+
     artifact_metadata = {
         "experiment_name": experiment.name,
         "dataset_name": dataset_name,
@@ -608,13 +692,7 @@ def _execute_research(
             model_results.keys()
         ),
         "risk_measures_requested": list(experiment.risk_measures),
-        "risk_analysis": {
-            "status": "not_implemented",
-            "reason": (
-                "VaR/ES estimation and backtesting are not part of the "
-                "current experiment execution workflow."
-            ),
-        },
+        "risk_analysis": risk_analysis,
         "ablations_requested": (
             list(ablation_names)
             if requested_ablations is not None
@@ -661,13 +739,7 @@ def _execute_research(
             model_results.keys()
         ),
         "risk_measures_requested": list(experiment.risk_measures),
-        "risk_analysis": {
-            "status": "not_implemented",
-            "reason": (
-                "VaR/ES estimation and backtesting are not part of the "
-                "current experiment execution workflow."
-            ),
-        },
+        "risk_analysis": risk_analysis,
         "ablations_executed": (
             list(ablation_names)
             if requested_ablations is not None
@@ -773,198 +845,99 @@ def list_experiments() -> ExperimentListResponse:
     )
 
 
+def _run_registered_experiment_background(experiment_name: str) -> None:
+    """Execute a previously accepted experiment outside the HTTP request."""
+    try:
+        record = storage.get_experiment(experiment_name)
+        if record is None:
+            return
+        cancel_check = get_cancel_check(experiment_name)
+        configuration = parse_experiment_config(_registered_experiment_config(record))
+        handlers = {
+            experiment.name: (
+                lambda current,
+                current_record=record,
+                current_cancel_check=cancel_check:
+                _execute_research(current, current_record, current_cancel_check)
+            )
+            for experiment in configuration.experiments
+        }
+        summary = run_experiments(configuration, handlers=handlers)
+        for item in summary.results:
+            next_status = (
+                "completed" if item.status == "success"
+                else "cancelled" if item.status == "cancelled"
+                else "failed"
+            )
+            payload = item.result if isinstance(item.result, dict) else {"error": item.error or "Execution failed."}
+            storage.update_experiment_execution(item.name, next_status, payload)
+    except Exception as exc:
+        storage.update_experiment_execution(experiment_name, "failed", {"error": str(exc)})
+    finally:
+        finish_experiment(experiment_name)
+
+
 @router.post(
     "/run",
     response_model=ExperimentRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
 )
 def run_experiment(
     request: ExperimentRunRequest,
+    background_tasks: BackgroundTasks,
 ) -> ExperimentRunResponse:
-    """
-    Execute one or more persistently registered experiments
-    through the actual AVF-TRPDE research pipeline.
-    """
-
-    if not request.experiment_names:
+    """Accept experiment jobs immediately; workers persist final status and results."""
+    names = list(dict.fromkeys(request.experiment_names))
+    if not names:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "At least one experiment name "
-                "is required."
-            ),
+            detail="At least one experiment name is required.",
         )
 
-    run_results = []
-
-    for experiment_name in (
-        request.experiment_names
-    ):
-        record = storage.get_experiment(
-            experiment_name
-        )
-
-        if record is None:
+    for name in names:
+        if storage.get_experiment(name) is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=(
-                    f"Experiment '{experiment_name}' "
-                    "was not found."
-                ),
+                detail=f"Experiment '{name}' was not found.",
             )
 
-        if not begin_experiment(experiment_name):
+    started: list[str] = []
+    for name in names:
+        if not begin_experiment(name):
+            for started_name in started:
+                finish_experiment(started_name)
+                storage.update_experiment_execution(
+                    started_name, "configured",
+                    {"message": "Batch start rolled back because another experiment was already running."},
+                )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Experiment '{experiment_name}' is already running.",
+                detail=f"Experiment '{name}' is already running.",
             )
+        started.append(name)
 
-        cancel_check = get_cancel_check(experiment_name)
+    for name in names:
         storage.update_experiment_execution(
-            experiment_name,
-            "running",
-            {"message": "Execution started."},
+            name, "running",
+            {"message": "Accepted by the API; research worker is running."},
         )
-
-        raw_config = (
-            _registered_experiment_config(
-                record
-            )
-        )
-
-        try:
-            configuration = (
-                parse_experiment_config(
-                    raw_config
-                )
-            )
-        except (ValueError, TypeError) as exc:
-            finish_experiment(experiment_name)
-            storage.update_experiment_execution(
-                experiment_name, "failed", {"error": str(exc)}
-            )
-            raise HTTPException(
-                status_code=(
-                    status.HTTP_422_UNPROCESSABLE_ENTITY
-                ),
-                detail=(
-                    f"Invalid experiment "
-                    f"'{experiment_name}': {exc}"
-                ),
-            ) from exc
-
-        handlers = {
-            experiment.name: (
-                lambda experiment,
-                current_record=record,
-                current_cancel_check=cancel_check:
-                _execute_research(
-                    experiment,
-                    current_record,
-                    current_cancel_check,
-                )
-            )
-            for experiment in (
-                configuration.experiments
-            )
-        }
-
-        try:
-            result = run_experiments(
-                configuration,
-                handlers=handlers,
-            )
-        except ExperimentCancelled as exc:
-            finish_experiment(experiment_name)
-            storage.update_experiment_execution(
-                experiment_name, "cancelled", {"message": str(exc)}
-            )
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Experiment was stopped.",
-            ) from exc
-        except (
-            DatasetResolutionError,
-            ValueError,
-            TypeError,
-        ) as exc:
-            finish_experiment(experiment_name)
-            storage.update_experiment_execution(
-                experiment_name, "failed", {"error": str(exc)}
-            )
-            raise HTTPException(
-                status_code=(
-                    status.HTTP_422_UNPROCESSABLE_ENTITY
-                ),
-                detail=(
-                    "Experiment research "
-                    f"configuration failed: {exc}"
-                ),
-            ) from exc
-        except Exception as exc:
-            finish_experiment(experiment_name)
-            storage.update_experiment_execution(
-                experiment_name, "failed", {"error": str(exc)}
-            )
-            raise HTTPException(
-                status_code=(
-                    status.HTTP_500_INTERNAL_SERVER_ERROR
-                ),
-                detail=(
-                    "Experiment research "
-                    f"execution failed: {exc}"
-                ),
-            ) from exc
-
-        for item in result.results:
-            storage.update_experiment_execution(
-                item.name,
-                item.status if item.status in {"completed", "cancelled", "failed"} else ("completed" if item.status == "success" else "failed"),
-                item.result if isinstance(item.result, dict) else {"error": item.error or "Execution failed."},
-            )
-
-        run_results.append(result)
-        finish_experiment(experiment_name)
-
-    response_results: list[
-        ExperimentRunResultResponse
-    ] = []
-
-    successful_count = 0
-    failed_count = 0
-
-    for result in run_results:
-        successful_count += (
-            result.successful_count
-        )
-        failed_count += (
-            result.failed_count
-        )
-
-        for item in result.results:
-            response_results.append(
-                ExperimentRunResultResponse(
-                    name=item.name,
-                    status=item.status,
-                    result=(
-                        item.result
-                        if isinstance(item.result, dict)
-                        else {}
-                    ),                    
-                                      
-                    error=item.error,
-                )
-            )
+        background_tasks.add_task(_run_registered_experiment_background, name)
 
     return ExperimentRunResponse(
-        experiment_count=len(
-            response_results
-        ),
-        successful_count=successful_count,
-        failed_count=failed_count,
-        all_successful=all(item.status == "success" for result in run_results for item in result.results),
-        results=response_results,
+        experiment_count=len(names),
+        successful_count=0,
+        failed_count=0,
+        all_successful=False,
+        results=[
+            ExperimentRunResultResponse(
+                name=name,
+                status="running",
+                result={"message": "Accepted. Refresh the experiment list for live status and completed results."},
+                error=None,
+            )
+            for name in names
+        ],
     )
-
 
 
 @router.post(

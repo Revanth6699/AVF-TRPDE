@@ -137,10 +137,43 @@ def main():
         "risk_measures": ["VaR95", "VaR99", "ES95"], "parameters": params,
         "metadata": {"asset": "BTCUSD", "market": "Bitstamp BTC/USD spot", "data_frequency": ["1day", "1h"]}
     })
-    experiment = call(client, "/experiments/run", {"experiment_names": [experiment_name]})
-    (OUT / "experiment_run.json").write_text(json.dumps(experiment, indent=2), encoding="utf-8")
-    if not experiment.get("all_successful"):
-        raise RuntimeError(f"Model execution failed: {experiment}")
+    accepted = call(client, "/experiments/run", {"experiment_names": [experiment_name]})
+    # The run endpoint now acknowledges work with HTTP 202. In production the
+    # UI polls the persisted experiment record; mirror that contract here and
+    # assert on the terminal record, not the initial "running" acknowledgement.
+    if accepted.get("results", [{}])[0].get("status") not in {"running", "queued"}:
+        raise RuntimeError(f"Experiment was not accepted: {accepted}")
+    terminal = client.get(f"/experiments/{experiment_name}")
+    if terminal.status_code >= 400:
+        raise RuntimeError(
+            f"Could not retrieve terminal experiment state ({terminal.status_code}): "
+            f"{terminal.text[:3000]}"
+        )
+    experiment_record = terminal.json()
+    terminal_status = str(experiment_record.get("status", "")).lower()
+    if terminal_status != "completed":
+        raise RuntimeError(
+            "Real-market experiment did not complete successfully: "
+            + json.dumps({
+                "accepted": accepted,
+                "status": terminal_status,
+                "execution_result": experiment_record.get("execution_result", {}),
+            }, default=str)
+        )
+    execution_result = experiment_record.get("execution_result", {})
+    experiment = {
+        "experiment_count": 1,
+        "successful_count": 1,
+        "failed_count": 0,
+        "all_successful": True,
+        "results": [{
+            "name": experiment_name,
+            "status": "success",
+            "result": execution_result,
+            "error": None,
+        }],
+    }
+    (OUT / "experiment_run.json").write_text(json.dumps(experiment, indent=2, default=str), encoding="utf-8")
     forecasts = {}
     for model in models:
         forecasts[model] = call(client, "/forecasts", {

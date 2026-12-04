@@ -209,9 +209,10 @@ function ExperimentCard({
             type="button"
             className="experiment-run-small"
             onClick={onRun}
+            disabled={["running", "cancelling"].includes(experiment.status.toLowerCase())}
           >
             <Play size={14} />
-            Run
+            {["running", "cancelling"].includes(experiment.status.toLowerCase()) ? "In progress" : "Run"}
           </button>
         </div>
       </div>
@@ -422,12 +423,12 @@ export default function Experiments() {
       setRunResult(null);
 
       await Promise.all(names.map((name) => getExperiment(name)));
-      const response = await runExperiments({
+      await runExperiments({
         experiment_names: names,
       });
 
-      setRunResult(response);
-
+      // The API acknowledges the job immediately; the persisted status is
+      // refreshed here and by the existing 10-second poll while it runs.
       await loadExperiments(true);
     } catch (err) {
       setError(
