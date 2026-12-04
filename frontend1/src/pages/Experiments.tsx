@@ -117,8 +117,10 @@ function ExperimentCard({
   onRun,
   onViewResults,
   onCancel,
+  isCancelling,
 }: {
   experiment: ExperimentResponse;
+  isCancelling: boolean;
   selected: boolean;
   onSelect: () => void;
   onRun: () => void;
@@ -192,11 +194,11 @@ function ExperimentCard({
         </div>
 
         <div className="experiment-card-actions">
-          {experiment.status.toLowerCase() === "running" ? (
+          {experiment.status.toLowerCase() === "running" && !isCancelling ? (
             <button type="button" className="experiment-view-results" onClick={onCancel}>
               <Square size={14} /> Stop
             </button>
-          ) : experiment.status.toLowerCase() === "cancelling" ? (
+          ) : experiment.status.toLowerCase() === "cancelling" || isCancelling ? (
             <button type="button" className="experiment-view-results" disabled>
               <RefreshCw size={14} className="spin" /> Stopping…
             </button>
@@ -249,7 +251,22 @@ export default function Experiments() {
       }
 
       const response = await getExperiments();
-      setExperiments(response.experiments);
+      setExperiments((current) =>
+        response.experiments.map((serverExperiment) => {
+          const previous = current.find(
+            (item) => item.name === serverExperiment.name,
+          );
+          // A poll that started before a stop request must not restore the
+          // stale "running" state after the user has already requested stop.
+          if (
+            previous?.status.toLowerCase() === "cancelling" &&
+            serverExperiment.status.toLowerCase() === "running"
+          ) {
+            return { ...serverExperiment, status: "cancelling", execution_result: previous.execution_result };
+          }
+          return serverExperiment;
+        }),
+      );
 
       setSelectedNames((current) =>
         current.filter((name) =>
@@ -304,9 +321,8 @@ export default function Experiments() {
     (experiment) => experiment.status.toLowerCase() === "configured",
   ).length;
 
-  const runningCount = experiments.filter(
-    (experiment) =>
-      experiment.status.toLowerCase() === "running",
+  const runningCount = experiments.filter((experiment) =>
+    ["running", "cancelling"].includes(experiment.status.toLowerCase()),
   ).length;
 
   const completedCount = experiments.filter((experiment) => {
@@ -401,12 +417,43 @@ export default function Experiments() {
     if (cancelingNames.includes(name)) return;
     setCancelingNames((current) => [...current, name]);
     setError("");
+
+    // Update this card immediately instead of waiting for the next 10-second poll.
+    setExperiments((current) =>
+      current.map((experiment) =>
+        experiment.name === name
+          ? {
+              ...experiment,
+              status: "cancelling",
+              execution_result: { message: "Stop requested. Waiting for the current model operation to exit." },
+            }
+          : experiment,
+      ),
+    );
+
     try {
-      await cancelExperiment(name);
-      await loadExperiments(true);
+      const updated = await cancelExperiment(name);
+      setExperiments((current) =>
+        current.map((experiment) =>
+          experiment.name === name ? updated : experiment,
+        ),
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to stop the experiment.");
-      await loadExperiments();
+      // Reconcile with the server before showing an error; the run may have
+      // completed between the click and the cancellation request.
+      try {
+        const latest = await getExperiment(name);
+        setExperiments((current) =>
+          current.map((experiment) =>
+            experiment.name === name ? latest : experiment,
+          ),
+        );
+        if (latest.status.toLowerCase() === "running") {
+          setError(err instanceof Error ? err.message : "Unable to stop the experiment.");
+        }
+      } catch {
+        setError(err instanceof Error ? err.message : "Unable to stop the experiment.");
+      }
     } finally {
       setCancelingNames((current) => current.filter((item) => item !== name));
     }
@@ -661,6 +708,7 @@ export default function Experiments() {
               key={experiment.name}
               experiment={experiment}
               selected={selectedNames.includes(experiment.name)}
+              isCancelling={cancelingNames.includes(experiment.name)}
               onSelect={() => toggleSelection(experiment.name)}
               onRun={() =>
                 void handleRun([experiment.name])
