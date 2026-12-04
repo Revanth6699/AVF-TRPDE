@@ -10,6 +10,7 @@ from backend.app.experiments.cancellation import (
     begin_experiment,
     finish_experiment,
     get_cancel_check,
+    has_active_worker,
     request_experiment_cancel,
 )
 
@@ -810,6 +811,26 @@ def create_experiment(
     return response
 
 
+def _reconcile_stale_cancellation(record: dict[str, Any]) -> dict[str, Any]:
+    """Finalize a cancellation whose in-process worker no longer exists.
+
+    Cancellation events are process-local. After a Render restart or deploy,
+    a persisted cancelling record can outlive its worker. Reconcile it on
+    reads so the UI does not remain in Stopping forever.
+    """
+    name = str(record.get("name", ""))
+    if record.get("status") == "cancelling" and name and not has_active_worker(name):
+        storage.update_experiment_execution(
+            name,
+            "cancelled",
+            {"message": "Cancellation finalized because the worker is no longer active."},
+        )
+        refreshed = storage.get_experiment(name)
+        if refreshed is not None:
+            return refreshed
+    return record
+
+
 @router.get(
     "",
     response_model=ExperimentListResponse,
@@ -817,7 +838,10 @@ def create_experiment(
 def list_experiments() -> ExperimentListResponse:
     """Return all persistently registered experiments."""
 
-    records = storage.list_experiments()
+    records = [
+        _reconcile_stale_cancellation(record)
+        for record in storage.list_experiments()
+    ]
 
     experiments = [
         ExperimentResponse(
@@ -950,6 +974,7 @@ def cancel_experiment(experiment_name: str) -> ExperimentResponse:
     record = storage.get_experiment(experiment_name)
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found.")
+    record = _reconcile_stale_cancellation(record)
 
     if record.get("status") != "running":
         raise HTTPException(
@@ -1031,6 +1056,9 @@ def get_experiment(
     record = storage.get_experiment(
         experiment_name
     )
+
+    if record is not None:
+        record = _reconcile_stale_cancellation(record)
 
     if record is None:
         raise HTTPException(
