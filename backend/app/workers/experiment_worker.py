@@ -51,17 +51,29 @@ def _execute(job: dict[str, Any]) -> None:
     )
     thread.start()
 
+    last_status_poll = [0.0]
+    cached_cancel = [False]
+
     def cancel_check() -> bool:
         if lease_lost.is_set():
             return True
-        current = get_job(job_id)
-        if current is None:
+        # Walk-forward calls this at fold boundaries. Poll Supabase at a
+        # bounded interval rather than issuing one HTTP request per fold.
+        now = time.monotonic()
+        if now - last_status_poll[0] < 5:
+            return cached_cancel[0]
+        last_status_poll[0] = now
+        try:
+            current = get_job(job_id)
+        except Exception:
+            logger.exception("Unable to verify lease for job %s", job_id)
             lease_lost.set()
             return True
-        if current.get("worker_id") != WORKER_ID:
+        if current is None or current.get("worker_id") != WORKER_ID:
             lease_lost.set()
             return True
-        return current.get("status") != "running"
+        cached_cancel[0] = current.get("status") != "running"
+        return cached_cancel[0]
 
     try:
         record = storage.get_experiment(name)
