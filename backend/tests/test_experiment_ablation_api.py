@@ -108,6 +108,7 @@ def test_experiment_executor_runs_locked_a0_to_a3_ablations(monkeypatch) -> None
             metrics=["MAE", "RMSE", "QLIKE"],
             risk_measures=["VaR95", "VaR99", "ES95"],
             parameters={
+                "risk_min_observations": 2,
                 "train_size": 120,
                 "test_size": 1,
                 "step_size": 1,
