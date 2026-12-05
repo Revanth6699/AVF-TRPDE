@@ -947,25 +947,33 @@ def create_experiment(
 
 
 def _reconcile_stale_cancellation(record: dict[str, Any]) -> dict[str, Any]:
-    """Reconcile API status against the durable Supabase job record."""
+    """Reconcile displayed experiment state with the durable queue state."""
     name = str(record.get("name", ""))
     current_status = record.get("status")
-    if current_status not in {"running", "cancelling"} or not name:
+    if current_status not in {"queued", "running", "cancelling"} or not name:
         return record
 
     try:
         active_job = get_active_job(name)
         if active_job is not None:
-            if active_job.get("status") == "cancel_requested" and current_status != "cancelling":
-                storage.update_experiment_execution(
-                    name, "cancelling",
-                    {"message": "Cancellation requested; worker is stopping cooperatively."},
-                )
-                return storage.get_experiment(name) or record
+            queue_status = str(active_job.get("status", "queued"))
+            mapped_status = {
+                "queued": "queued",
+                "running": "running",
+                "cancel_requested": "cancelling",
+            }.get(queue_status)
+            if mapped_status and mapped_status != current_status:
+                message = {
+                    "queued": "Queued — waiting for a worker to claim this experiment.",
+                    "running": "Worker claimed this experiment; evaluation is in progress.",
+                    "cancelling": "Cancellation requested; worker is stopping cooperatively.",
+                }[mapped_status]
+                storage.update_experiment_execution(name, mapped_status, {"message": message})
+                return storage.get_experiment(name) or {**record, "status": mapped_status}
             return record
         latest_job = get_latest_job(name)
     except DurableQueueError:
-        # A temporary queue read failure must not falsely cancel valid work.
+        # A temporary queue read failure must not be presented as a terminal state.
         return record
 
     if latest_job and latest_job.get("status") in {"completed", "failed", "cancelled"}:
@@ -973,13 +981,14 @@ def _reconcile_stale_cancellation(record: dict[str, Any]) -> dict[str, Any]:
         if current_status != final_status:
             message = latest_job.get("last_error") or f"Durable worker job finished with status '{final_status}'."
             storage.update_experiment_execution(name, final_status, {"message": message})
-            return storage.get_experiment(name) or record
+            return storage.get_experiment(name) or {**record, "status": final_status}
 
+    # No active or terminal job exists: do not pretend evaluation is running.
     storage.update_experiment_execution(
-        name, "cancelled",
-        {"message": "No active durable job exists for this execution; stale status was reconciled."},
+        name, "failed",
+        {"error": "No durable queue job exists for this experiment; submit it again to evaluate."},
     )
-    return storage.get_experiment(name) or record
+    return storage.get_experiment(name) or {**record, "status": "failed"}
 
 
 @router.get(
@@ -1061,8 +1070,8 @@ def run_experiment(
             enqueue_job(name)
             queued.append(name)
             storage.update_experiment_execution(
-                name, "running",
-                {"message": "Queued in Supabase. An independent worker will claim this job."},
+                name, "queued",
+                {"message": "Queued — waiting for a worker to claim this experiment."},
             )
     except Exception as exc:
         # A partial batch is explicitly cancelled rather than left as phantom running work.
