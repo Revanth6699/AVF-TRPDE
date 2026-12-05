@@ -22,6 +22,7 @@ from backend.app.experiments.durable_queue import (
 from backend.app.storage import storage
 
 logger = logging.getLogger("avf.worker")
+logger.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
 LEASE_SECONDS = int(os.getenv("AVF_WORKER_LEASE_SECONDS", "180"))
 HEARTBEAT_SECONDS = max(10, min(60, LEASE_SECONDS // 3))
 WORKER_ID = os.getenv("AVF_WORKER_ID") or f"{socket.gethostname()}-{os.getpid()}"
@@ -76,6 +77,7 @@ def _execute(job: dict[str, Any]) -> None:
         return cached_cancel[0]
 
     try:
+        logger.info("Starting durable experiment job %s for %s on worker %s", job_id, name, WORKER_ID)
         record = storage.get_experiment(name)
         if record is None:
             raise RuntimeError(f"Experiment '{name}' no longer exists.")
@@ -83,12 +85,16 @@ def _execute(job: dict[str, Any]) -> None:
         if len(config.experiments) != 1:
             raise RuntimeError("Expected exactly one registered experiment per durable job.")
         experiment = config.experiments[0]
+        logger.info("Loaded experiment configuration for job %s; requested models=%s", job_id, experiment.models)
         result = _execute_research(experiment, record, cancel_check)
         if cancel_check():
             raise ExperimentCancelled("Experiment cancelled or worker lease lost.")
+        logger.info("Research pipeline finished for job %s; persisting final result", job_id)
         storage.update_experiment_execution(name, "completed", result)
         if not finish_job(job_id, WORKER_ID, "completed"):
             logger.error("Job %s completed but its lease was no longer owned.", job_id)
+        else:
+            logger.info("Durable experiment job %s completed successfully", job_id)
     except ExperimentCancelled as exc:
         if lease_lost.is_set():
             logger.warning("Job %s lost its lease; leaving status to the current owner.", job_id)
@@ -96,7 +102,7 @@ def _execute(job: dict[str, Any]) -> None:
             storage.update_experiment_execution(name, "cancelled", {"message": str(exc)})
             finish_job(job_id, WORKER_ID, "cancelled", str(exc))
     except Exception as exc:
-        logger.exception("Experiment job %s failed", job_id)
+        logger.exception("Experiment job %s failed: %s", job_id, exc)
         if lease_lost.is_set():
             logger.warning("Job %s lost its lease during failure handling; not overwriting current owner.", job_id)
         else:
