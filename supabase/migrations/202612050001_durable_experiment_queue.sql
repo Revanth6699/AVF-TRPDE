@@ -34,7 +34,7 @@ grant all on public.avf_jobs to service_role;
 create or replace function public.enqueue_avf_job(p_experiment_name text)
 returns public.avf_jobs
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
@@ -69,7 +69,7 @@ create or replace function public.claim_avf_job(
 )
 returns setof public.avf_jobs
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
@@ -129,7 +129,7 @@ create or replace function public.heartbeat_avf_job(
 )
 returns boolean
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
@@ -149,7 +149,7 @@ $$;
 create or replace function public.cancel_avf_job(p_experiment_name text)
 returns boolean
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
@@ -173,7 +173,7 @@ create or replace function public.finish_avf_job(
 )
 returns boolean
 language plpgsql
-security definer
+security invoker
 set search_path = public
 as $$
 declare
