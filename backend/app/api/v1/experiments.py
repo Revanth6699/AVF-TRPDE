@@ -453,6 +453,8 @@ def _load_model_checkpoint(
 
     if manifest.get("identity") != identity or manifest.get("model") != model:
         return None
+    if manifest.get("sha256") != hashlib.sha256(payload).hexdigest():
+        raise RuntimeError(f"Checkpoint data for model '{model}' failed its integrity check.")
     frame = pd.read_parquet(BytesIO(payload))
     if frame.empty or "prediction" not in frame.columns:
         raise RuntimeError(f"Checkpoint data for model '{model}' is invalid.")
@@ -465,15 +467,22 @@ def _save_model_checkpoint(
     model: str,
     predictions: Any,
     model_result: dict[str, Any],
+    cancel_check,
 ) -> None:
     """Persist one completed model before starting the next model."""
+    if cancel_check():
+        raise ExperimentCancelled("Worker lease lost before checkpoint write.")
     frame_buffer = BytesIO()
     predictions.to_parquet(frame_buffer, index=False)
+    frame_payload = frame_buffer.getvalue()
     manifest_name, frame_name = _checkpoint_paths(identity, model)
-    storage.upload_experiment_artifact(experiment_name, frame_name, frame_buffer.getvalue())
+    storage.upload_experiment_artifact(experiment_name, frame_name, frame_payload)
+    if cancel_check():
+        raise ExperimentCancelled("Worker lease lost before checkpoint commit.")
     manifest = {
         "identity": identity,
         "model": model,
+        "sha256": hashlib.sha256(frame_payload).hexdigest(),
         "model_result": model_result,
     }
     storage.upload_experiment_artifact(
@@ -596,7 +605,7 @@ def _execute_research(
             }
             _save_model_checkpoint(
                 experiment.name, checkpoint_identity, ablation_name,
-                ablation_predictions, model_results[ablation_name],
+                ablation_predictions, model_results[ablation_name], cancel_check,
             )
             if cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
@@ -648,7 +657,7 @@ def _execute_research(
             }
             _save_model_checkpoint(
                 experiment.name, checkpoint_identity, model,
-                model_predictions, model_results[model],
+                model_predictions, model_results[model], cancel_check,
             )
             if cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
