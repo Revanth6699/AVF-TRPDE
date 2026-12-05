@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 from io import BytesIO
@@ -57,6 +58,9 @@ from backend.app.storage import (
     RecordNotFoundError,
     storage,
 )
+
+
+logger = logging.getLogger("avf.research")
 
 
 router = APIRouter(
@@ -605,6 +609,21 @@ def _execute_research(
         )
     )
 
+    total_requested_models = len(parameters.get("ablations") or [m for m in experiment.models if m != "HMM"])
+    logger.info("Research job %s: dataset %s resolved with %s rows", experiment.name, dataset_name, len(research_dataframe))
+    storage.update_experiment_execution(
+        experiment.name, "running",
+        {
+            "phase": "forecasting",
+            "message": "Dataset prepared; starting walk-forward model evaluation.",
+            "dataset_name": dataset_name,
+            "research_rows": int(len(research_dataframe)),
+            "completed_models": [],
+            "total_models": total_requested_models,
+            "current_model": None,
+        },
+    )
+
     runner = _build_research_runner(
         parameters,
         observation_count=int(research_dataframe["timestamp"].nunique()),
@@ -678,10 +697,13 @@ def _execute_research(
             )
             if cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
+            logger.info("Research job %s: model %s checkpoint saved (%s folds, %s predictions)", experiment.name, model, result.fold_count, result.prediction_count)
             storage.update_experiment_execution(
                 experiment.name, "running",
                 {
-                    "message": "Model checkpoint saved.",
+                    "phase": "model_completed",
+                    "current_model": None,
+                    "message": f"{model} checkpoint saved.",
                     "completed_models": list(model_results),
                     "total_models": len(ablation_names),
                     "checkpoint_identity": checkpoint_identity,
@@ -705,6 +727,20 @@ def _execute_research(
                 raise ValueError(
                     f"Unsupported research model: {model}"
                 )
+
+            logger.info("Research job %s: starting model %s", experiment.name, model)
+            storage.update_experiment_execution(
+                experiment.name, "running",
+                {
+                    "phase": "model_running",
+                    "message": f"Running walk-forward evaluation for {model}.",
+                    "dataset_name": dataset_name,
+                    "research_rows": int(len(research_dataframe)),
+                    "completed_models": list(model_results),
+                    "total_models": len(executable_models),
+                    "current_model": model,
+                },
+            )
 
             result = runner.run_model(
                 research_dataframe,
@@ -786,6 +822,19 @@ def _execute_research(
             "Forecast output could not be aligned to the next-day return calendar."
         )
 
+    logger.info("Research job %s: evaluating %s combined forecasts", experiment.name, len(combined_predictions))
+    storage.update_experiment_execution(
+        experiment.name, "running",
+        {
+            "phase": "forecast_evaluation",
+            "message": "All model checkpoints saved; calculating forecast metrics.",
+            "completed_models": list(model_results),
+            "total_models": len(model_results),
+            "current_model": None,
+            "prediction_rows": int(len(combined_predictions)),
+        },
+    )
+
     evaluation = evaluate_walk_forward_predictions(
         combined_predictions,
         metrics=tuple(experiment.metrics),
@@ -808,6 +857,17 @@ def _execute_research(
 
     # Persist forecast rows independently of the optional risk stage. A risk
     # warm-up limitation must not hide otherwise completed forecast results.
+    logger.info("Research job %s: persisting forecast rows", experiment.name)
+    storage.update_experiment_execution(
+        experiment.name, "running",
+        {
+            "phase": "persisting_forecasts",
+            "message": "Forecast metrics calculated; persisting out-of-sample forecasts.",
+            "completed_models": list(model_results),
+            "total_models": len(model_results),
+            "prediction_rows": int(len(combined_predictions)),
+        },
+    )
     _persist_forecast_results(experiment.name, dataset_name, combined_predictions)
 
     risk_analysis: dict[str, Any] = {
@@ -821,6 +881,17 @@ def _execute_research(
         raise ValueError("Unsupported risk measures: " + ", ".join(unsupported_risk))
 
     if requested_risk:
+        logger.info("Research job %s: starting tail-risk evaluation", experiment.name)
+        storage.update_experiment_execution(
+            experiment.name, "running",
+            {
+                "phase": "risk_evaluation",
+                "message": "Forecasts persisted; evaluating requested tail-risk measures and backtests.",
+                "completed_models": list(model_results),
+                "total_models": len(model_results),
+                "prediction_rows": int(len(combined_predictions)),
+            },
+        )
         min_risk_observations = _parameter_int(parameters, "risk_min_observations", 250)
         risk_simulations = _parameter_int(parameters, "risk_simulations", 20_000)
         if risk_simulations < 100 or risk_simulations > 100_000:
