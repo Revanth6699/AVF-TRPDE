@@ -820,7 +820,7 @@ def _execute_research(
                 "risk_points": risk_points,
                 "observation_count": len(risk_points),
                 "asset_count": len({point["asset_id"] for point in risk_points}),
-                "status": "completed",
+                "status": "partial" if insufficient_assets else "completed",
             })
             model_backtests = []
             risk_frame = pd.DataFrame(risk_points)
