@@ -185,6 +185,20 @@ function ExperimentCard({
         </div>
       </div>
 
+      {["queued", "running", "cancelling"].includes(experiment.status.toLowerCase()) && (
+        <div className="experiment-progress-panel" aria-live="polite">
+          <div className="experiment-progress-heading">
+            <strong>{String(experiment.execution_result?.phase ?? (experiment.status.toLowerCase() === "queued" ? "queued" : "worker starting")).replace(/[_-]/g, " ")}</strong>
+            <span>{Array.isArray(experiment.execution_result?.completed_models) ? experiment.execution_result.completed_models.length : 0}/{Number(experiment.execution_result?.total_models ?? experiment.models.length)} models</span>
+          </div>
+          <div className="experiment-progress-track"><span style={{ width: `${Math.min(100, Math.round(((Array.isArray(experiment.execution_result?.completed_models) ? experiment.execution_result.completed_models.length : 0) / Math.max(1, Number(experiment.execution_result?.total_models ?? experiment.models.length))) * 100))}%` }} /></div>
+          <p>{String(experiment.execution_result?.message ?? (experiment.status.toLowerCase() === "queued" ? "Waiting for a worker to claim this experiment." : "Worker claimed; waiting for execution progress."))}</p>
+          {typeof experiment.execution_result?.current_model === "string" && <span className="experiment-progress-current">Current model: {String(experiment.execution_result.current_model)}</span>}
+          {typeof experiment.execution_result?.completed_folds === "number" && typeof experiment.execution_result?.total_folds === "number" && <span className="experiment-progress-current">Walk-forward folds: {Number(experiment.execution_result.completed_folds).toLocaleString()} / {Number(experiment.execution_result.total_folds).toLocaleString()}</span>}
+          {Array.isArray(experiment.execution_result?.completed_models) && experiment.execution_result.completed_models.length > 0 && <div className="experiment-progress-models">{experiment.execution_result.completed_models.map((model) => <span key={String(model)}>{String(model)}</span>)}</div>}
+        </div>
+      )}
+
       <div className="experiment-card-footer">
         <div>
           <span className="experiment-card-label">Risk</span>
