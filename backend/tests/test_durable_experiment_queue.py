@@ -80,7 +80,7 @@ def test_model_checkpoint_round_trip(monkeypatch):
     identity = "a" * 64
 
     experiments_api._save_model_checkpoint(
-        "checkpoint-test", identity, "EWMA", predictions, result
+        "checkpoint-test", identity, "EWMA", predictions, result, lambda: False
     )
     loaded = experiments_api._load_model_checkpoint(
         "checkpoint-test", identity, "EWMA"
