@@ -3,6 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from backend.app.api.v1 import experiments as experiment_api
 from backend.app.api.v1.experiments import _eligible_fhs_assets
 
 from backend.app.experiments.configuration import (
@@ -64,3 +65,35 @@ def test_fhs_history_is_checked_per_asset() -> None:
 
     assert eligible == ["BTCUSDT"]
     assert insufficient == {"ETHUSDT": 249}
+
+
+
+def test_durable_execution_persists_each_model_forecast(monkeypatch) -> None:
+    saved = {}
+    monkeypatch.setattr(
+        experiment_api.storage,
+        "upsert_forecast",
+        lambda record: saved.__setitem__(record["model"], record),
+    )
+    predictions = pd.DataFrame({
+        "model": ["EWMA", "EWMA", "GJR-GARCH"],
+        "timestamp": pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-01"]),
+        "target_timestamp": pd.to_datetime(["2026-01-02", "2026-01-03", "2026-01-02"]),
+        "asset_id": ["BTCUSDT", "BTCUSDT", "BTCUSDT"],
+        "target_return": [0.01, -0.02, 0.01],
+        "actual_volatility": [0.02, 0.03, 0.02],
+        "prediction": [0.021, 0.029, 0.022],
+    })
+
+    experiment_api._persist_forecast_results(
+        "forecast-persistence",
+        "btc-fixture",
+        predictions,
+    )
+
+    assert set(saved) == {"EWMA", "GJR-GARCH"}
+    assert saved["EWMA"]["observation_count"] == 2
+    assert saved["GJR-GARCH"]["observation_count"] == 1
+    assert saved["EWMA"]["forecasts"][0]["timestamp"] == pd.Timestamp("2026-01-02")
+    assert saved["EWMA"]["forecasts"][0]["origin_timestamp"] == pd.Timestamp("2026-01-01")
+    assert saved["EWMA"]["forecasts"][0]["predicted_volatility"] == 0.021
