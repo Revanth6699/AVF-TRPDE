@@ -1117,10 +1117,10 @@ def cancel_experiment(experiment_name: str) -> ExperimentResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found.")
     record = _reconcile_stale_cancellation(record)
 
-    if record.get("status") != "running":
+    if record.get("status") not in {"queued", "running"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Experiment is not running (current status: {record.get('status')}).",
+            detail=f"Experiment is not queued or running (current status: {record.get('status')}).",
         )
 
     try:
@@ -1134,7 +1134,7 @@ def cancel_experiment(experiment_name: str) -> ExperimentResponse:
         next_status = "cancelling" if active_job else "cancelled"
         message = (
             "Stop requested. The worker will stop at its next cooperative cancellation check."
-            if active_job
+            if active_job and active_job.get("status") != "queued"
             else "Queued job was cancelled before a worker claimed it."
         )
         storage.update_experiment_execution(experiment_name, next_status, {"message": message})
