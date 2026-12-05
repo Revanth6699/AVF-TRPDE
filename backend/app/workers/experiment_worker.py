@@ -200,3 +200,7 @@ def stop_background_worker() -> None:
         _background_thread.join(timeout=5)
     _background_thread = None
     _background_stop = None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
