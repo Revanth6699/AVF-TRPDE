@@ -137,7 +137,8 @@ def get_job(job_id: str) -> dict[str, Any] | None:
 
 def get_active_job(experiment_name: str) -> dict[str, Any] | None:
     url, _ = _config()
-    response = requests.get(
+    response = _request(
+        "GET",
         f"{url}/rest/v1/avf_jobs",
         headers=_headers(),
         params={
@@ -147,7 +148,6 @@ def get_active_job(experiment_name: str) -> dict[str, Any] | None:
             "order": "created_at.desc",
             "limit": "1",
         },
-        timeout=15,
     )
     if response.status_code >= 400:
         raise DurableQueueError(
@@ -158,7 +158,8 @@ def get_active_job(experiment_name: str) -> dict[str, Any] | None:
 
 def get_latest_job(experiment_name: str) -> dict[str, Any] | None:
     url, _ = _config()
-    response = requests.get(
+    response = _request(
+        "GET",
         f"{url}/rest/v1/avf_jobs",
         headers=_headers(),
         params={
@@ -167,7 +168,6 @@ def get_latest_job(experiment_name: str) -> dict[str, Any] | None:
             "order": "created_at.desc",
             "limit": "1",
         },
-        timeout=15,
     )
     if response.status_code >= 400:
         raise DurableQueueError(
