@@ -140,7 +140,7 @@ begin
         lease_expires_at = now() + make_interval(secs => p_lease_seconds)
     where id = p_job_id
       and worker_id = p_worker_id
-      and status = 'running';
+      and status in ('running', 'cancel_requested');
     get diagnostics v_count = row_count;
     return v_count = 1;
 end;
