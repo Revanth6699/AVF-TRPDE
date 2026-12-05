@@ -433,6 +433,54 @@ def _eligible_fhs_assets(
 
 
 
+def _persist_forecast_results(
+    experiment_name: str,
+    dataset_name: str,
+    predictions: Any,
+) -> None:
+    """Persist every evaluated model's aligned OOS forecasts for API retrieval."""
+    required = {
+        "model",
+        "timestamp",
+        "target_timestamp",
+        "asset_id",
+        "target_return",
+        "actual_volatility",
+        "prediction",
+    }
+    missing = sorted(required - set(predictions.columns))
+    if missing:
+        raise ValueError(
+            "Forecast persistence is missing required columns: " + ", ".join(missing)
+        )
+
+    for model_name, model_frame in predictions.groupby("model", sort=True):
+        forecasts = [
+            {
+                "timestamp": row.target_timestamp,
+                "origin_timestamp": row.timestamp,
+                "asset_id": str(row.asset_id),
+                "actual_return": float(row.target_return),
+                "actual_volatility": float(row.actual_volatility),
+                "predicted_volatility": float(row.prediction),
+            }
+            for row in model_frame.sort_values(
+                ["asset_id", "target_timestamp"], kind="mergesort"
+            ).itertuples(index=False)
+        ]
+        if not forecasts:
+            continue
+        storage.upsert_forecast({
+            "experiment_name": experiment_name,
+            "dataset_name": dataset_name,
+            "model": str(model_name),
+            "forecasts": forecasts,
+            "observation_count": len(forecasts),
+            "asset_count": len({item["asset_id"] for item in forecasts}),
+            "status": "completed",
+        })
+
+
 def _checkpoint_identity(experiment: Any, dataset: dict[str, Any]) -> str:
     """Fingerprint every input that can change model output."""
     payload = {
@@ -757,6 +805,10 @@ def _execute_research(
             42,
         ),
     )
+
+    # Persist forecast rows independently of the optional risk stage. A risk
+    # warm-up limitation must not hide otherwise completed forecast results.
+    _persist_forecast_results(experiment.name, dataset_name, combined_predictions)
 
     risk_analysis: dict[str, Any] = {
         "status": "not_requested",
