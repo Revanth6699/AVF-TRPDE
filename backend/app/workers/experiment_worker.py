@@ -51,7 +51,7 @@ def _execute(job: dict[str, Any]) -> None:
     )
     thread.start()
 
-    last_status_poll = [0.0]
+    last_status_poll = [-5.0]
     cached_cancel = [False]
 
     def cancel_check() -> bool:
