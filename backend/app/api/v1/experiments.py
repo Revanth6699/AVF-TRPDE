@@ -752,6 +752,24 @@ def _execute_research(
                 xgboost_config=model_parameters["xgboost_config"],
                 feature_columns=feature_columns,
                 cancel_check=cancel_check,
+                progress_callback=(
+                    lambda completed, total, model_name=model: (
+                        storage.update_experiment_execution(
+                            experiment.name, "running",
+                            {
+                                "phase": "model_running",
+                                "message": f"{model_name}: completed {completed} of {total} walk-forward folds.",
+                                "dataset_name": dataset_name,
+                                "research_rows": int(len(research_dataframe)),
+                                "completed_models": list(model_results),
+                                "total_models": len(executable_models),
+                                "current_model": model_name,
+                                "completed_folds": completed,
+                                "total_folds": total,
+                            },
+                        ) if completed == total or completed % max(1, total // 20) == 0 else None
+                    )
+                ),
             )
 
             model_predictions = result.predictions.copy()
