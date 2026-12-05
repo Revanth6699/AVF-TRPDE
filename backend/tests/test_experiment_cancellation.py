@@ -32,12 +32,13 @@ def test_stale_running_experiment_is_reconciled(monkeypatch):
         **record,
         "status": "cancelled",
         "execution_result": {
-            "message": "Execution marked cancelled because the previous worker is no longer active."
+            "message": "No active durable job exists for this execution; stale status was reconciled."
         },
     }
     updates = []
 
-    monkeypatch.setattr(experiments_api, "has_active_worker", lambda name: False)
+    monkeypatch.setattr(experiments_api, "get_active_job", lambda name: None)
+    monkeypatch.setattr(experiments_api, "get_latest_job", lambda name: None)
     monkeypatch.setattr(
         experiments_api.storage,
         "update_experiment_execution",
@@ -53,7 +54,7 @@ def test_stale_running_experiment_is_reconciled(monkeypatch):
 
     assert result["status"] == "cancelled"
     assert updates and updates[0][0:2] == ("stale-run", "cancelled")
-    assert "No execution results were produced" in updates[0][2]["message"]
+    assert "No active durable job" in updates[0][2]["message"]
 
 
 def test_active_running_experiment_is_not_reconciled(monkeypatch):
@@ -61,7 +62,7 @@ def test_active_running_experiment_is_not_reconciled(monkeypatch):
 
     record = {"name": "active-run", "status": "running"}
 
-    monkeypatch.setattr(experiments_api, "has_active_worker", lambda name: True)
+    monkeypatch.setattr(experiments_api, "get_active_job", lambda name: {"status": "running", "worker_id": "worker-1"})
     monkeypatch.setattr(
         experiments_api.storage,
         "update_experiment_execution",
