@@ -148,3 +148,23 @@ def get_active_job(experiment_name: str) -> dict[str, Any] | None:
         )
     rows = response.json()
     return rows[0] if rows else None
+
+def get_latest_job(experiment_name: str) -> dict[str, Any] | None:
+    url, _ = _config()
+    response = requests.get(
+        f"{url}/rest/v1/avf_jobs",
+        headers=_headers(),
+        params={
+            "select": "id,experiment_name,status,worker_id,lease_expires_at,attempts,last_error",
+            "experiment_name": f"eq.{experiment_name}",
+            "order": "created_at.desc",
+            "limit": "1",
+        },
+        timeout=15,
+    )
+    if response.status_code >= 400:
+        raise DurableQueueError(
+            f"Supabase queue read failed ({response.status_code}): {response.text[:400]}"
+        )
+    rows = response.json()
+    return rows[0] if rows else None
