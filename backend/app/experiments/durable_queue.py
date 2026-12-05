@@ -31,13 +31,20 @@ def _headers() -> dict[str, str]:
     }
 
 
+def _request(method: str, url: str, **kwargs: Any) -> requests.Response:
+    try:
+        return requests.request(method, url, timeout=30, **kwargs)
+    except requests.RequestException as exc:
+        raise DurableQueueError("Supabase durable queue request failed.") from exc
+
+
 def _rpc(name: str, payload: dict[str, Any]) -> Any:
     url, _ = _config()
-    response = requests.post(
+    response = _request(
+        "POST",
         f"{url}/rest/v1/rpc/{name}",
         headers=_headers(),
         json=payload,
-        timeout=30,
     )
     if response.status_code >= 400:
         raise DurableQueueError(
@@ -110,7 +117,8 @@ def request_cancel(experiment_name: str) -> bool:
 
 def get_job(job_id: str) -> dict[str, Any] | None:
     url, _ = _config()
-    response = requests.get(
+    response = _request(
+        "GET",
         f"{url}/rest/v1/avf_jobs",
         headers=_headers(),
         params={
@@ -118,7 +126,6 @@ def get_job(job_id: str) -> dict[str, Any] | None:
             "id": f"eq.{UUID(job_id)}",
             "limit": "1",
         },
-        timeout=15,
     )
     if response.status_code >= 400:
         raise DurableQueueError(
