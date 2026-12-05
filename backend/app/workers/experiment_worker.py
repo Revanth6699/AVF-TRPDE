@@ -78,12 +78,18 @@ def _execute(job: dict[str, Any]) -> None:
         if not finish_job(job_id, WORKER_ID, "completed"):
             logger.error("Job %s completed but its lease was no longer owned.", job_id)
     except ExperimentCancelled as exc:
-        storage.update_experiment_execution(name, "cancelled", {"message": str(exc)})
-        finish_job(job_id, WORKER_ID, "cancelled", str(exc))
+        if lease_lost.is_set():
+            logger.warning("Job %s lost its lease; leaving status to the current owner.", job_id)
+        else:
+            storage.update_experiment_execution(name, "cancelled", {"message": str(exc)})
+            finish_job(job_id, WORKER_ID, "cancelled", str(exc))
     except Exception as exc:
         logger.exception("Experiment job %s failed", job_id)
-        storage.update_experiment_execution(name, "failed", {"error": str(exc)})
-        finish_job(job_id, WORKER_ID, "failed", str(exc)[:2000])
+        if lease_lost.is_set():
+            logger.warning("Job %s lost its lease during failure handling; not overwriting current owner.", job_id)
+        else:
+            storage.update_experiment_execution(name, "failed", {"error": str(exc)})
+            finish_job(job_id, WORKER_ID, "failed", str(exc)[:2000])
     finally:
         stop_heartbeat.set()
         thread.join(timeout=2)
