@@ -758,6 +758,10 @@ def _execute_research(
         ),
     )
 
+    # Persist forecast rows independently of the optional risk stage. A risk
+    # warm-up limitation must not hide otherwise completed forecast results.
+    _persist_forecast_results(experiment.name, dataset_name, combined_predictions)
+
     risk_analysis: dict[str, Any] = {
         "status": "not_requested",
         "models": {},
