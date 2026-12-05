@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+from io import BytesIO
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
@@ -50,6 +53,7 @@ from backend.app.schemas.experiment import (
 )
 from backend.app.storage import (
     RecordExistsError,
+    RecordNotFoundError,
     storage,
 )
 
@@ -407,6 +411,75 @@ def _feature_columns(
     return columns
 
 
+def _checkpoint_identity(experiment: Any, dataset: dict[str, Any]) -> str:
+    """Fingerprint every input that can change model output."""
+    payload = {
+        "experiment_name": experiment.name,
+        "dataset_fingerprint": dataset.get("fingerprint"),
+        "models": list(experiment.models),
+        "metrics": list(experiment.metrics),
+        "risk_measures": list(experiment.risk_measures),
+        "parameters": experiment.parameters or {},
+        "metadata": experiment.metadata or {},
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _checkpoint_paths(identity: str, model: str) -> tuple[str, str]:
+    model_key = hashlib.sha256(model.encode("utf-8")).hexdigest()[:12]
+    return f"checkpoint-{identity}-{model_key}.json", f"checkpoint-{identity}-{model_key}.parquet"
+
+
+def _load_model_checkpoint(
+    experiment_name: str,
+    identity: str,
+    model: str,
+) -> tuple[Any, dict[str, Any]] | None:
+    """Load a completed model's immutable output checkpoint from Supabase."""
+    import pandas as pd
+
+    manifest_name, frame_name = _checkpoint_paths(identity, model)
+    try:
+        manifest = json.loads(storage.download_experiment_artifact(experiment_name, manifest_name))
+        payload = storage.download_experiment_artifact(experiment_name, frame_name)
+    except RecordNotFoundError:
+        return None
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Checkpoint metadata for model '{model}' is corrupt.") from exc
+
+    if manifest.get("identity") != identity or manifest.get("model") != model:
+        return None
+    frame = pd.read_parquet(BytesIO(payload))
+    if frame.empty or "prediction" not in frame.columns:
+        raise RuntimeError(f"Checkpoint data for model '{model}' is invalid.")
+    return frame, dict(manifest.get("model_result") or {})
+
+
+def _save_model_checkpoint(
+    experiment_name: str,
+    identity: str,
+    model: str,
+    predictions: Any,
+    model_result: dict[str, Any],
+) -> None:
+    """Persist one completed model before starting the next model."""
+    frame_buffer = BytesIO()
+    predictions.to_parquet(frame_buffer, index=False)
+    manifest_name, frame_name = _checkpoint_paths(identity, model)
+    storage.upload_experiment_artifact(experiment_name, frame_name, frame_buffer.getvalue())
+    manifest = {
+        "identity": identity,
+        "model": model,
+        "model_result": model_result,
+    }
+    storage.upload_experiment_artifact(
+        experiment_name,
+        manifest_name,
+        json.dumps(manifest, sort_keys=True, default=str).encode("utf-8"),
+    )
+
+
 def _execute_research(
     experiment: Any,
     record: dict[str, Any],
@@ -442,6 +515,7 @@ def _execute_research(
             parameters,
         )
     )
+    checkpoint_identity = _checkpoint_identity(experiment, dataset)
 
     research_dataframe = (
         resolve_research_dataset(
@@ -489,6 +563,17 @@ def _execute_research(
             raise ValueError("Parameter 'ablations' must not contain duplicates.")
 
         for ablation_name in ablation_names:
+            if cancel_check():
+                raise ExperimentCancelled("Experiment stopped by user.")
+            checkpoint = _load_model_checkpoint(
+                experiment.name, checkpoint_identity, ablation_name
+            )
+            if checkpoint is not None:
+                checkpoint_predictions, checkpoint_result = checkpoint
+                predictions.append(checkpoint_predictions)
+                model_results[ablation_name] = checkpoint_result
+                continue
+
             ablation_result = runner.run_ablation(
                 research_dataframe,
                 ablation=ablation_name,
@@ -506,9 +591,31 @@ def _execute_research(
                 "fold_count": ablation_result.fold_count,
                 "prediction_count": ablation_result.prediction_count,
             }
+            _save_model_checkpoint(
+                experiment.name, checkpoint_identity, ablation_name,
+                ablation_predictions, model_results[ablation_name],
+            )
+            storage.update_experiment_execution(
+                experiment.name, "running",
+                {
+                    "message": "Model checkpoint saved.",
+                    "completed_models": list(model_results),
+                    "total_models": len(ablation_names),
+                    "checkpoint_identity": checkpoint_identity,
+                },
+            )
     else:
-        for model in requested_models:
-            if model == "HMM":
+        executable_models = [model for model in requested_models if model != "HMM"]
+        for model in executable_models:
+            if cancel_check():
+                raise ExperimentCancelled("Experiment stopped by user.")
+            checkpoint = _load_model_checkpoint(
+                experiment.name, checkpoint_identity, model
+            )
+            if checkpoint is not None:
+                checkpoint_predictions, checkpoint_result = checkpoint
+                predictions.append(checkpoint_predictions)
+                model_results[model] = checkpoint_result
                 continue
 
             if model not in SUPPORTED_RESEARCH_MODELS:
@@ -534,6 +641,19 @@ def _execute_research(
                 "fold_count": result.fold_count,
                 "prediction_count": result.prediction_count,
             }
+            _save_model_checkpoint(
+                experiment.name, checkpoint_identity, model,
+                model_predictions, model_results[model],
+            )
+            storage.update_experiment_execution(
+                experiment.name, "running",
+                {
+                    "message": "Model checkpoint saved.",
+                    "completed_models": list(model_results),
+                    "total_models": len(executable_models),
+                    "checkpoint_identity": checkpoint_identity,
+                },
+            )
 
     if not predictions:
         raise ValueError(
