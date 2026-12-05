@@ -9969,3 +9969,7 @@ tr:hover td { background: var(--surface-hover); }
 @media (max-width: 620px) { .experiment-chart-container { height: 250px; } .experiment-results-title-row { align-items: flex-start; flex-direction: column; } }
 
 .experiment-interpretation-metrics { margin: 8px 0 10px; padding-left: 19px; color: var(--text-secondary); font-size: 10px; line-height: 1.8; }
+
+
+/* Durable experiment execution progress */
+.experiment-progress-panel{margin:1rem 0 0;padding:.85rem 1rem;border:1px solid var(--border-color,rgba(120,130,145,.22));border-radius:12px;background:var(--surface-muted,rgba(120,130,145,.06));display:grid;gap:.55rem}.experiment-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-size:.82rem;text-transform:capitalize}.experiment-progress-heading span{color:var(--text-muted,#84909d);font-variant-numeric:tabular-nums}.experiment-progress-track{height:6px;overflow:hidden;border-radius:999px;background:var(--border-color,rgba(120,130,145,.2))}.experiment-progress-track span{display:block;height:100%;border-radius:inherit;background:var(--accent,#02d2e3);transition:width .25s ease}.experiment-progress-panel p{margin:0;color:var(--text-muted,#84909d);font-size:.78rem;line-height:1.45}.experiment-progress-current{font-size:.78rem;font-weight:600}.experiment-progress-models{display:flex;flex-wrap:wrap;gap:.35rem}.experiment-progress-models span{padding:.2rem .5rem;border-radius:999px;background:rgba(34,170,120,.12);color:var(--success,#21966f);font-size:.7rem}
