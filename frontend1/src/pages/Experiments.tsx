@@ -21,6 +21,7 @@ import {
   cancelExperiment,
 } from "../api/experiments";
 import { getDatasets } from "../api/datasets";
+import { getForecast, type ForecastResponse } from "../api/forecasts";
 import ExperimentResults from "../components/ExperimentResults";
 import type { DatasetListItem } from "../types/api";
 import type {
@@ -202,7 +203,7 @@ function ExperimentCard({
             <button type="button" className="experiment-view-results" disabled>
               <RefreshCw size={14} className="spin" /> Stopping…
             </button>
-          ) : experiment.status.toLowerCase() === "completed" && (
+          ) : ["completed", "failed", "cancelled"].includes(experiment.status.toLowerCase()) && (
             <button type="button" className="experiment-view-results" onClick={onViewResults}>
               <BarChart3 size={14} /> Results
             </button>
@@ -238,6 +239,8 @@ export default function Experiments() {
 
   const [selectedNames, setSelectedNames] = useState<string[]>([]);
   const [viewingResults, setViewingResults] = useState<string | null>(null);
+  const [savedForecasts, setSavedForecasts] = useState<ForecastResponse[]>([]);
+  const [savedForecastsLoading, setSavedForecastsLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [cancelingNames, setCancelingNames] = useState<string[]>([]);
   const [runResult, setRunResult] =
@@ -457,6 +460,28 @@ export default function Experiments() {
     } finally {
       setCancelingNames((current) => current.filter((item) => item !== name));
     }
+  }
+
+  async function handleViewResults(name: string) {
+    setViewingResults(name);
+    setSavedForecasts([]);
+    setSavedForecastsLoading(true);
+    const experiment = experiments.find((item) => item.name === name);
+    if (!experiment) {
+      setSavedForecastsLoading(false);
+      return;
+    }
+    const results = await Promise.all(
+      experiment.models.map(async (model) => {
+        try {
+          return await getForecast(name, model);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    setSavedForecasts(results.filter((item): item is ForecastResponse => item !== null));
+    setSavedForecastsLoading(false);
   }
 
   async function handleRun(names: string[]) {
@@ -713,7 +738,7 @@ export default function Experiments() {
               onRun={() =>
                 void handleRun([experiment.name])
               }
-              onViewResults={() => setViewingResults(experiment.name)}
+              onViewResults={() => void handleViewResults(experiment.name)}
               onCancel={() => void handleCancel(experiment.name)}
             />
           ))}
@@ -747,6 +772,35 @@ export default function Experiments() {
                 {Object.entries(modelResults).map(([model, values]) => <tr key={model}><td>{model}</td><td>{values.fold_count ?? "—"}</td><td>{values.prediction_count?.toLocaleString() ?? "—"}</td></tr>)}
               </tbody></table></div>
             </div>
+            {savedForecastsLoading ? (
+              <div className="experiment-results-note">Loading previously saved forecast records…</div>
+            ) : savedForecasts.length > 0 ? (
+              <div className="experiment-results-section">
+                <h3>Previously saved out-of-sample forecasts</h3>
+                <p className="page-description">These records are loaded independently from the experiment execution status. A cancelled or failed later attempt does not erase earlier saved forecasts.</p>
+                {savedForecasts.map((forecast) => (
+                  <div className="table-wrap" key={forecast.model}>
+                    <h4>{forecast.model} · {forecast.observation_count.toLocaleString()} observations · {forecast.asset_count} assets</h4>
+                    <table className="data-table">
+                      <thead><tr><th>Target timestamp</th><th>Asset</th><th>Actual volatility</th><th>Predicted volatility</th></tr></thead>
+                      <tbody>
+                        {forecast.forecasts.slice(0, 100).map((point, index) => (
+                          <tr key={point.timestamp + point.asset_id + index}>
+                            <td>{new Date(point.timestamp).toLocaleString()}</td>
+                            <td>{point.asset_id}</td>
+                            <td>{point.actual_volatility == null ? "—" : point.actual_volatility.toFixed(6)}</td>
+                            <td>{point.predicted_volatility.toFixed(6)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {forecast.observation_count > 100 && <p className="experiment-results-note">Showing the first 100 of {forecast.observation_count.toLocaleString()} saved observations.</p>}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="experiment-results-note">No separately persisted forecast records were found for this experiment.</div>
+            )}
             <ExperimentResults experimentName={experiment.name} result={result} />
             {Object.keys(riskAnalysis).length > 0 && <div className="experiment-results-note"><strong>Risk analysis status:</strong> {String(riskAnalysis.status ?? "unknown")} — {String(riskAnalysis.reason ?? "")}</div>}
             <details className="experiment-results-raw"><summary>Full execution result (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(result, null, 2)}</pre></details>
