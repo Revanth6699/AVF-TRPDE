@@ -1264,9 +1264,29 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         headers = {"apikey": self._supabase_key, "Authorization": f"Bearer {self._supabase_key}", **kwargs.pop("headers", {})}
         response = requests.request(method, f"{self._supabase_url}/storage/v1/object/avf-datasets/{object_path}",
                                     headers=headers, timeout=60, **kwargs)
-        if response.status_code == 404 and method.upper() == "GET":
-            raise RecordNotFoundError(f"Supabase Storage object '{object_path}' was not found.")
         if response.status_code >= 400:
+            # Supabase Storage can report a missing object as HTTP 400 while
+            # its structured error body identifies the underlying 404/NoSuchKey.
+            # Normalize both response forms so checkpoint recovery can treat a
+            # not-yet-created artifact as an ordinary cache miss.
+            if method.upper() == "GET":
+                missing_object = response.status_code == 404
+                if not missing_object:
+                    try:
+                        error_payload = response.json()
+                    except (ValueError, requests.exceptions.JSONDecodeError):
+                        error_payload = {}
+                    error_code = str(error_payload.get("code", "")).lower()
+                    error_message = str(error_payload.get("message", "")).lower()
+                    missing_object = (
+                        error_code in {"nosuchkey", "not_found", "notfound"}
+                        or error_message == "object not found"
+                        or str(error_payload.get("statusCode", "")) == "404"
+                    )
+                if missing_object:
+                    raise RecordNotFoundError(
+                        f"Supabase Storage object '{object_path}' was not found."
+                    )
             raise StorageError(f"Supabase Storage request failed ({response.status_code}): {response.text[:500]}")
         return response
 
