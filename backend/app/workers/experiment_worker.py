@@ -135,3 +135,68 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
+_background_thread: threading.Thread | None = None
+_background_stop: threading.Event | None = None
+
+
+def run_forever(stop_event: threading.Event) -> None:
+    """Continuously drain the durable queue inside the Render API process.
+
+    Queue claiming is atomic in Supabase, so multiple app instances may run
+    this loop without claiming the same job. Each process executes one job
+    at a time and keeps the API process alive while long research runs.
+    """
+    idle_seconds = max(5, int(os.getenv("AVF_WORKER_IDLE_SECONDS", "10")))
+    retry_seconds = max(5, int(os.getenv("AVF_WORKER_RETRY_SECONDS", "15")))
+    while not stop_event.is_set():
+        try:
+            job = claim_job(WORKER_ID, LEASE_SECONDS)
+            if job is None:
+                stop_event.wait(idle_seconds)
+                continue
+            logger.info(
+                "Claimed durable experiment job %s for %s (attempt %s)",
+                job["id"], job["experiment_name"], job.get("attempts"),
+            )
+            _execute(job)
+        except Exception:
+            logger.exception("Durable worker loop failed; retrying without stopping the API.")
+            stop_event.wait(retry_seconds)
+
+
+def start_background_worker() -> bool:
+    """Start one queue-draining thread when durable persistence is configured."""
+    global _background_thread, _background_stop
+    enabled = os.getenv("AVF_INLINE_WORKER_ENABLED", "true").strip().lower()
+    if enabled in {"0", "false", "no", "off"}:
+        logger.info("Inline durable worker disabled by AVF_INLINE_WORKER_ENABLED.")
+        return False
+    if not os.getenv("SUPABASE_URL") or not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
+        logger.warning("Inline durable worker not started: Supabase credentials are missing.")
+        return False
+    if _background_thread and _background_thread.is_alive():
+        return True
+    _background_stop = threading.Event()
+    _background_thread = threading.Thread(
+        target=run_forever,
+        args=(_background_stop,),
+        name="avf-durable-worker",
+        daemon=True,
+    )
+    _background_thread.start()
+    logger.info("Inline durable experiment worker started (worker_id=%s).", WORKER_ID)
+    return True
+
+
+def stop_background_worker() -> None:
+    """Stop the background worker during application shutdown."""
+    global _background_thread, _background_stop
+    if _background_stop:
+        _background_stop.set()
+    if _background_thread:
+        _background_thread.join(timeout=5)
+    _background_thread = None
+    _background_stop = None
