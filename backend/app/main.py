@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import os
 
+from backend.app.workers.experiment_worker import (
+    start_background_worker,
+    stop_background_worker,
+)
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -67,3 +72,15 @@ def health_check() -> dict[str, str]:
         "status": "ok",
         "service": "AVF-TRPDE",
     }
+
+
+@app.on_event("startup")
+def start_durable_experiment_worker() -> None:
+    """Start queue processing alongside the Render API when configured."""
+    start_background_worker()
+
+
+@app.on_event("shutdown")
+def stop_durable_experiment_worker() -> None:
+    """Stop queue polling cleanly when the API process shuts down."""
+    stop_background_worker()
