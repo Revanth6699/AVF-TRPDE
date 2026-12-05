@@ -647,6 +647,8 @@ def _execute_research(
                 experiment.name, checkpoint_identity, model,
                 model_predictions, model_results[model],
             )
+            if cancel_check():
+                raise ExperimentCancelled("Experiment stopped by user.")
             storage.update_experiment_execution(
                 experiment.name, "running",
                 {
