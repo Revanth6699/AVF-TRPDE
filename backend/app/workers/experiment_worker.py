@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import threading
+import time
+from typing import Any
+
+from backend.app.api.v1.experiments import (
+    _execute_research,
+    _registered_experiment_config,
+)
+from backend.app.experiments.configuration import parse_experiment_config
+from backend.app.experiments.cancellation import ExperimentCancelled
+from backend.app.experiments.durable_queue import (
+    claim_job,
+    finish_job,
+    get_job,
+    heartbeat,
+)
+from backend.app.storage import storage
+
+logger = logging.getLogger("avf.worker")
+LEASE_SECONDS = int(os.getenv("AVF_WORKER_LEASE_SECONDS", "180"))
+HEARTBEAT_SECONDS = max(10, min(60, LEASE_SECONDS // 3))
+WORKER_ID = os.getenv("AVF_WORKER_ID") or f"{socket.gethostname()}-{os.getpid()}"
+
+
+def _execute(job: dict[str, Any]) -> None:
+    job_id = str(job["id"])
+    name = str(job["experiment_name"])
+    lease_lost = threading.Event()
+    stop_heartbeat = threading.Event()
+
+    def heartbeat_loop() -> None:
+        while not stop_heartbeat.wait(HEARTBEAT_SECONDS):
+            try:
+                if not heartbeat(job_id, WORKER_ID, LEASE_SECONDS):
+                    lease_lost.set()
+                    return
+            except Exception:
+                logger.exception("Heartbeat failed for job %s", job_id)
+                lease_lost.set()
+                return
+
+    thread = threading.Thread(
+        target=heartbeat_loop,
+        name=f"avf-heartbeat-{job_id[:8]}",
+        daemon=True,
+    )
+    thread.start()
+
+    def cancel_check() -> bool:
+        if lease_lost.is_set():
+            return True
+        current = get_job(job_id)
+        if current is None:
+            lease_lost.set()
+            return True
+        if current.get("worker_id") != WORKER_ID:
+            lease_lost.set()
+            return True
+        return current.get("status") != "running"
+
+    try:
+        record = storage.get_experiment(name)
+        if record is None:
+            raise RuntimeError(f"Experiment '{name}' no longer exists.")
+        config = parse_experiment_config(_registered_experiment_config(record))
+        if len(config.experiments) != 1:
+            raise RuntimeError("Expected exactly one registered experiment per durable job.")
+        experiment = config.experiments[0]
+        result = _execute_research(experiment, record, cancel_check)
+        if cancel_check():
+            raise ExperimentCancelled("Experiment cancelled or worker lease lost.")
+        storage.update_experiment_execution(name, "completed", result)
+        if not finish_job(job_id, WORKER_ID, "completed"):
+            logger.error("Job %s completed but its lease was no longer owned.", job_id)
+    except ExperimentCancelled as exc:
+        storage.update_experiment_execution(name, "cancelled", {"message": str(exc)})
+        finish_job(job_id, WORKER_ID, "cancelled", str(exc))
+    except Exception as exc:
+        logger.exception("Experiment job %s failed", job_id)
+        storage.update_experiment_execution(name, "failed", {"error": str(exc)})
+        finish_job(job_id, WORKER_ID, "failed", str(exc)[:2000])
+    finally:
+        stop_heartbeat.set()
+        thread.join(timeout=2)
+
+
+def main() -> int:
+    logging.basicConfig(
+        level=os.getenv("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    idle_seconds = max(5, int(os.getenv("AVF_WORKER_IDLE_SECONDS", "20")))
+    max_jobs = max(1, int(os.getenv("AVF_WORKER_MAX_JOBS", "1")))
+    processed = 0
+
+    while processed < max_jobs:
+        job = claim_job(WORKER_ID, LEASE_SECONDS)
+        if job is None:
+            break
+        logger.info(
+            "Claimed durable experiment job %s for %s (attempt %s)",
+            job["id"], job["experiment_name"], job.get("attempts"),
+        )
+        _execute(job)
+        processed += 1
+
+    if processed == 0:
+        logger.info("No queued experiment jobs.")
+        time.sleep(idle_seconds)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
