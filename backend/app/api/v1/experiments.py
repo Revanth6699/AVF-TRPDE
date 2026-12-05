@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from io import BytesIO
 from typing import Any
 
@@ -416,6 +417,8 @@ def _checkpoint_identity(experiment: Any, dataset: dict[str, Any]) -> str:
     payload = {
         "experiment_name": experiment.name,
         "dataset_fingerprint": dataset.get("fingerprint"),
+        "pipeline_revision": os.getenv("GITHUB_SHA", "local"),
+        "checkpoint_schema": "model-output-v1",
         "models": list(experiment.models),
         "metrics": list(experiment.metrics),
         "risk_measures": list(experiment.risk_measures),
