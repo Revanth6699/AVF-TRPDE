@@ -61,6 +61,7 @@ from backend.app.storage import (
 
 
 logger = logging.getLogger("avf.research")
+logger.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
 
 
 router = APIRouter(
