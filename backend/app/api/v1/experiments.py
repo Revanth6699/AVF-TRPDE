@@ -412,6 +412,27 @@ def _feature_columns(
     return columns
 
 
+def _eligible_fhs_assets(
+    risk_input: Any,
+    min_observations: int,
+) -> tuple[list[str], dict[str, int]]:
+    """Split assets by available OOS history without weakening FHS warm-up."""
+    counts = {
+        str(asset).strip().upper(): int(count)
+        for asset, count in risk_input.groupby("asset_id").size().items()
+    }
+    eligible = sorted(
+        asset for asset, count in counts.items()
+        if count > min_observations
+    )
+    insufficient = {
+        asset: count for asset, count in sorted(counts.items())
+        if count <= min_observations
+    }
+    return eligible, insufficient
+
+
+
 def _checkpoint_identity(experiment: Any, dataset: dict[str, Any]) -> str:
     """Fingerprint every input that can change model output."""
     payload = {
@@ -748,12 +769,12 @@ def _execute_research(
         raise ValueError("Unsupported risk measures: " + ", ".join(unsupported_risk))
 
     if requested_risk:
-        risk_analysis["status"] = "completed"
         min_risk_observations = _parameter_int(parameters, "risk_min_observations", 250)
         risk_simulations = _parameter_int(parameters, "risk_simulations", 20_000)
         if risk_simulations < 100 or risk_simulations > 100_000:
             raise ValueError("risk_simulations must be between 100 and 100000.")
         risk_seed = _parameter_int(parameters, "risk_random_state", 42)
+        model_risk_statuses: list[str] = []
         for model_index, model in enumerate(model_results):
             model_frame = combined_predictions.loc[
                 combined_predictions["model"].astype(str) == str(model)
@@ -763,9 +784,28 @@ def _execute_research(
             ]
             if risk_input.empty:
                 raise ValueError(f"No aligned forecast rows available for risk model '{model}'.")
+
+            eligible_assets, insufficient_assets = _eligible_fhs_assets(
+                risk_input, min_risk_observations
+            )
+            if not eligible_assets:
+                risk_analysis["models"][str(model)] = {
+                    "status": "insufficient_history",
+                    "risk_points": 0,
+                    "required_prior_observations": min_risk_observations,
+                    "available_observations_by_asset": insufficient_assets,
+                    "message": (
+                        "Forecasts and volatility metrics were evaluated, but FHS VaR/ES "
+                        "and VaR backtesting were not run because no asset has enough prior "
+                        "out-of-sample observations. The minimum history rule was not relaxed."
+                    ),
+                }
+                model_risk_statuses.append("insufficient_history")
+                continue
+
             risk_points = calculate_fhs_risk_points(
                 risk_input,
-                assets=sorted(risk_input["asset_id"].astype(str).str.upper().unique().tolist()),
+                assets=eligible_assets,
                 start_timestamp=risk_input["target_timestamp"].min(),
                 end_timestamp=risk_input["target_timestamp"].max(),
                 min_observations=min_risk_observations,
@@ -805,19 +845,32 @@ def _execute_research(
                         "christoffersen_conditional_coverage_lr": christoffersen.lr_conditional_coverage,
                         "christoffersen_conditional_coverage_p_value": christoffersen.conditional_coverage_p_value,
                     })
+            model_status = "partial" if insufficient_assets else "completed"
+            model_risk_statuses.append(model_status)
             risk_analysis["models"][str(model)] = {
-                "status": "completed",
+                "status": model_status,
                 "risk_points": len(risk_points),
                 "asset_count": len({point["asset_id"] for point in risk_points}),
                 "mean_var_95": float(risk_frame["var_95"].mean()),
                 "mean_var_99": float(risk_frame["var_99"].mean()),
                 "mean_es_95": float(risk_frame["es_95"].mean()),
+                "insufficient_history_by_asset": insufficient_assets,
+                "required_prior_observations": min_risk_observations,
                 "backtests": model_backtests,
                 "backtest_warning": (
                     "Backtest sample is limited to sampled out-of-sample walk-forward origins; "
                     "interpret 99% VaR tests cautiously when expected exceptions are low."
                 ),
             }
+
+        if model_risk_statuses and all(
+            item == "insufficient_history" for item in model_risk_statuses
+        ):
+            risk_analysis["status"] = "insufficient_history"
+        elif any(item != "completed" for item in model_risk_statuses):
+            risk_analysis["status"] = "partial"
+        else:
+            risk_analysis["status"] = "completed"
 
     artifact_metadata = {
         "experiment_name": experiment.name,
