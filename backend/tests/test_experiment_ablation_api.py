@@ -122,24 +122,40 @@ def test_experiment_executor_runs_locked_a0_to_a3_ablations(monkeypatch) -> None
     )
     assert created.status == "configured"
 
-    from fastapi import BackgroundTasks
-
-    background_tasks = BackgroundTasks()
+    enqueued = []
+    monkeypatch.setattr(
+        experiment_api,
+        "get_active_job",
+        lambda name: None,
+    )
+    monkeypatch.setattr(
+        experiment_api,
+        "enqueue_job",
+        lambda name: enqueued.append(name) or {"id": "synthetic-job"},
+    )
     run_response = experiment_api.run_experiment(
         ExperimentRunRequest(experiment_names=["ablation-smoke"]),
-        background_tasks,
     )
 
     assert run_response.all_successful is False
     assert run_response.successful_count == 0
     assert run_response.failed_count == 0
     assert run_response.results[0].status == "running"
-    assert len(background_tasks.tasks) == 1
+    assert enqueued == ["ablation-smoke"]
 
-    # Execute the queued worker explicitly in this unit test.
-    for task in background_tasks.tasks:
-        task.func(*task.args, **task.kwargs)
-
+    # Execute the same research boundary used by the independent worker.
+    record = records["ablation-smoke"]
+    configuration = experiment_api.parse_experiment_config(
+        experiment_api._registered_experiment_config(record)
+    )
+    result = experiment_api._execute_research(
+        configuration.experiments[0],
+        record,
+        lambda: False,
+    )
+    experiment_api.storage.update_experiment_execution(
+        "ablation-smoke", "completed", result
+    )
     result = records["ablation-smoke"]["execution_result"]
     assert records["ablation-smoke"]["status"] == "completed"
     assert result["status"] == "completed"
