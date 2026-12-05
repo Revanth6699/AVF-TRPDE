@@ -82,6 +82,15 @@ begin
         raise exception 'lease must be between 30 and 900 seconds';
     end if;
 
+    update public.avf_jobs
+    set status = 'failed',
+        last_error = 'Worker lease expired and retry limit was reached.',
+        finished_at = now(),
+        lease_expires_at = null
+    where status = 'running'
+      and lease_expires_at < now()
+      and attempts >= max_attempts;
+
     select * into v_job
     from public.avf_jobs
     where (
