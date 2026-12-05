@@ -114,3 +114,48 @@ def test_checkpoint_identity_changes_with_dataset_or_parameters():
 
     assert base != changed_dataset
     assert base != changed_parameters
+
+
+
+def test_background_worker_drains_queue_until_stopped(monkeypatch):
+    from threading import Event
+    from backend.app.workers import experiment_worker
+
+    stop = Event()
+    claimed = [
+        {
+            "id": "7c91e8b8-7d84-4b10-ae55-5f4c63a5d7af",
+            "experiment_name": "btc-baseline",
+            "attempts": 1,
+        }
+    ]
+    processed = []
+
+    def fake_claim(worker_id, lease_seconds):
+        return claimed.pop(0) if claimed else None
+
+    def fake_execute(job):
+        processed.append(job["experiment_name"])
+        stop.set()
+
+    monkeypatch.setattr(experiment_worker, "claim_job", fake_claim)
+    monkeypatch.setattr(experiment_worker, "_execute", fake_execute)
+    monkeypatch.setenv("AVF_WORKER_IDLE_SECONDS", "5")
+
+    experiment_worker.run_forever(stop)
+
+    assert processed == ["btc-baseline"]
+
+
+def test_background_worker_requires_supabase_and_respects_disable(monkeypatch):
+    from backend.app.workers import experiment_worker
+
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    monkeypatch.setenv("AVF_INLINE_WORKER_ENABLED", "true")
+    assert experiment_worker.start_background_worker() is False
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "test-secret")
+    monkeypatch.setenv("AVF_INLINE_WORKER_ENABLED", "false")
+    assert experiment_worker.start_background_worker() is False

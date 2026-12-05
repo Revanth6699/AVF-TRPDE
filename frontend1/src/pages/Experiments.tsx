@@ -59,8 +59,10 @@ function StatusBadge({ status }: { status: string }) {
       className={`experiment-status ${
         normalized === "configured"
           ? "experiment-status-configured"
-          : normalized === "running"
-            ? "experiment-status-running"
+          : normalized === "queued"
+            ? "experiment-status-queued"
+            : normalized === "running"
+              ? "experiment-status-running"
             : normalized === "completed" || normalized === "success"
               ? "experiment-status-success"
               : "experiment-status-error"
@@ -194,9 +196,9 @@ function ExperimentCard({
         </div>
 
         <div className="experiment-card-actions">
-          {experiment.status.toLowerCase() === "running" && !isCancelling ? (
+          {["queued", "running"].includes(experiment.status.toLowerCase()) && !isCancelling ? (
             <button type="button" className="experiment-view-results" onClick={onCancel}>
-              <Square size={14} /> Stop
+              <Square size={14} /> {experiment.status.toLowerCase() === "queued" ? "Cancel queued" : "Stop"}
             </button>
           ) : experiment.status.toLowerCase() === "cancelling" || isCancelling ? (
             <button type="button" className="experiment-view-results" disabled>
@@ -211,10 +213,10 @@ function ExperimentCard({
             type="button"
             className="experiment-run-small"
             onClick={onRun}
-            disabled={["running", "cancelling"].includes(experiment.status.toLowerCase())}
+            disabled={["queued", "running", "cancelling"].includes(experiment.status.toLowerCase())}
           >
             <Play size={14} />
-            {["running", "cancelling"].includes(experiment.status.toLowerCase()) ? "In progress" : "Run"}
+            {experiment.status.toLowerCase() === "queued" ? "Queued" : ["running", "cancelling"].includes(experiment.status.toLowerCase()) ? "In progress" : "Run"}
           </button>
         </div>
       </div>
