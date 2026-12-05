@@ -76,6 +76,7 @@ def test_experiment_executor_runs_locked_a0_to_a3_ablations(monkeypatch) -> None
         lambda *args, **kwargs: risk_points,
     )
     monkeypatch.setattr(experiment_api.storage, "upsert_risk", lambda record: None)
+    monkeypatch.setattr(experiment_api.storage, "upsert_forecast", lambda record: None)
 
     records = {}
 
