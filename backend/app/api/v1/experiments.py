@@ -698,7 +698,7 @@ def _execute_research(
             )
             if cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
-            logger.info("Research job %s: model %s checkpoint saved (%s folds, %s predictions)", experiment.name, model, result.fold_count, result.prediction_count)
+            logger.info("Research job %s: ablation %s checkpoint saved (%s folds, %s predictions)", experiment.name, ablation_name, ablation_result.fold_count, ablation_result.prediction_count)
             storage.update_experiment_execution(
                 experiment.name, "running",
                 {
@@ -765,6 +765,7 @@ def _execute_research(
                 experiment.name, checkpoint_identity, model,
                 model_predictions, model_results[model], cancel_check,
             )
+            logger.info("Research job %s: model %s checkpoint saved (%s folds, %s predictions)", experiment.name, model, result.fold_count, result.prediction_count)
             if cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
             storage.update_experiment_execution(
