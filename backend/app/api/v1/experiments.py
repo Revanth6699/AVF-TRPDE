@@ -675,6 +675,18 @@ def _execute_research(
                 model_results[ablation_name] = checkpoint_result
                 continue
 
+            storage.update_experiment_execution(
+                experiment.name, "running",
+                {
+                    "phase": "model_running",
+                    "message": f"Running walk-forward evaluation for ablation {ablation_name}.",
+                    "dataset_name": dataset_name,
+                    "research_rows": int(len(research_dataframe)),
+                    "completed_models": list(model_results),
+                    "total_models": len(ablation_names),
+                    "current_model": ablation_name,
+                },
+            )
             ablation_result = runner.run_ablation(
                 research_dataframe,
                 ablation=ablation_name,
@@ -704,7 +716,7 @@ def _execute_research(
                 {
                     "phase": "model_completed",
                     "current_model": None,
-                    "message": f"{model} checkpoint saved.",
+                    "message": f"{ablation_name} checkpoint saved.",
                     "completed_models": list(model_results),
                     "total_models": len(ablation_names),
                     "checkpoint_identity": checkpoint_identity,
