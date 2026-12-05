@@ -151,6 +151,7 @@ class WalkForwardRunner:
         dataframe: pd.DataFrame,
         predict: PredictionFunction,
         cancel_check: Callable[[], bool] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> WalkForwardRunResult:
         """
         Execute a supplied prediction function across all folds.
@@ -199,7 +200,7 @@ class WalkForwardRunner:
 
         prediction_frames: list[pd.DataFrame] = []
 
-        for fold in folds:
+        for fold_index, fold in enumerate(folds, start=1):
             if cancel_check is not None and cancel_check():
                 raise ExperimentCancelled("Experiment stopped by user.")
 
@@ -239,6 +240,8 @@ class WalkForwardRunner:
             prediction_frames.append(
                 predictions
             )
+            if progress_callback is not None:
+                progress_callback(fold_index, len(folds))
 
         combined_predictions = pd.concat(
             prediction_frames,
@@ -282,6 +285,7 @@ class WalkForwardRunner:
         xgboost_config: XGBoostConfig | None = None,
         feature_columns: tuple[str, ...] | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> WalkForwardResearchResult:
         """
         Execute one locked AVF-TRPDE volatility model.
@@ -382,6 +386,7 @@ class WalkForwardRunner:
             dataframe=dataframe,
             predict=predict,
             cancel_check=cancel_check,
+            progress_callback=progress_callback,
         )
 
         predictions = result.predictions.copy()
