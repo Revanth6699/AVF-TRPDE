@@ -3,15 +3,15 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 
-from backend.app.experiments.cancellation import (
-    ExperimentCancelled,
-    begin_experiment,
-    finish_experiment,
-    get_cancel_check,
-    has_active_worker,
-    request_experiment_cancel,
+from backend.app.experiments.cancellation import ExperimentCancelled
+from backend.app.experiments.durable_queue import (
+    DurableQueueError,
+    enqueue_job,
+    get_active_job,
+    get_latest_job,
+    request_cancel,
 )
 
 from backend.app.experiments.artifacts import (
@@ -22,7 +22,6 @@ from backend.app.experiments.artifacts import (
 from backend.app.experiments.configuration import (
     parse_experiment_config,
 )
-from backend.app.experiments.runner import run_experiments
 from backend.app.research.integration.dataset_resolver import (
     DatasetResolutionError,
     resolve_research_dataset,
@@ -812,36 +811,39 @@ def create_experiment(
 
 
 def _reconcile_stale_cancellation(record: dict[str, Any]) -> dict[str, Any]:
-    """Reconcile persisted execution states whose in-process worker is gone.
-
-    Worker ownership is process-local. After a Render restart or deploy, a
-    persisted running/cancelling record can outlive its worker. Reconcile it
-    on reads so the UI never presents a phantom active execution.
-    """
+    """Reconcile API status against the durable Supabase job record."""
     name = str(record.get("name", ""))
     current_status = record.get("status")
-    if (
-        current_status in {"running", "cancelling"}
-        and name
-        and not has_active_worker(name)
-    ):
-        message = (
-            "Cancellation finalized because the worker is no longer active."
-            if current_status == "cancelling"
-            else (
-                "Execution marked cancelled because the previous worker is no "
-                "longer active. No execution results were produced."
-            )
-        )
-        storage.update_experiment_execution(
-            name,
-            "cancelled",
-            {"message": message},
-        )
-        refreshed = storage.get_experiment(name)
-        if refreshed is not None:
-            return refreshed
-    return record
+    if current_status not in {"running", "cancelling"} or not name:
+        return record
+
+    try:
+        active_job = get_active_job(name)
+        if active_job is not None:
+            if active_job.get("status") == "cancel_requested" and current_status != "cancelling":
+                storage.update_experiment_execution(
+                    name, "cancelling",
+                    {"message": "Cancellation requested; worker is stopping cooperatively."},
+                )
+                return storage.get_experiment(name) or record
+            return record
+        latest_job = get_latest_job(name)
+    except DurableQueueError:
+        # A temporary queue read failure must not falsely cancel valid work.
+        return record
+
+    if latest_job and latest_job.get("status") in {"completed", "failed", "cancelled"}:
+        final_status = str(latest_job["status"])
+        if current_status != final_status:
+            message = latest_job.get("last_error") or f"Durable worker job finished with status '{final_status}'."
+            storage.update_experiment_execution(name, final_status, {"message": message})
+            return storage.get_experiment(name) or record
+
+    storage.update_experiment_execution(
+        name, "cancelled",
+        {"message": "No active durable job exists for this execution; stale status was reconciled."},
+    )
+    return storage.get_experiment(name) or record
 
 
 @router.get(
@@ -883,38 +885,6 @@ def list_experiments() -> ExperimentListResponse:
     )
 
 
-def _run_registered_experiment_background(experiment_name: str) -> None:
-    """Execute a previously accepted experiment outside the HTTP request."""
-    try:
-        record = storage.get_experiment(experiment_name)
-        if record is None:
-            return
-        cancel_check = get_cancel_check(experiment_name)
-        configuration = parse_experiment_config(_registered_experiment_config(record))
-        handlers = {
-            experiment.name: (
-                lambda current,
-                current_record=record,
-                current_cancel_check=cancel_check:
-                _execute_research(current, current_record, current_cancel_check)
-            )
-            for experiment in configuration.experiments
-        }
-        summary = run_experiments(configuration, handlers=handlers)
-        for item in summary.results:
-            next_status = (
-                "completed" if item.status == "success"
-                else "cancelled" if item.status == "cancelled"
-                else "failed"
-            )
-            payload = item.result if isinstance(item.result, dict) else {"error": item.error or "Execution failed."}
-            storage.update_experiment_execution(item.name, next_status, payload)
-    except Exception as exc:
-        storage.update_experiment_execution(experiment_name, "failed", {"error": str(exc)})
-    finally:
-        finish_experiment(experiment_name)
-
-
 @router.post(
     "/run",
     response_model=ExperimentRunResponse,
@@ -922,9 +892,8 @@ def _run_registered_experiment_background(experiment_name: str) -> None:
 )
 def run_experiment(
     request: ExperimentRunRequest,
-    background_tasks: BackgroundTasks,
 ) -> ExperimentRunResponse:
-    """Accept experiment jobs immediately; workers persist final status and results."""
+    """Persist jobs in Supabase; independent workers claim and execute them."""
     names = list(dict.fromkeys(request.experiment_names))
     if not names:
         raise HTTPException(
@@ -938,28 +907,42 @@ def run_experiment(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Experiment '{name}' was not found.",
             )
-
-    started: list[str] = []
-    for name in names:
-        if not begin_experiment(name):
-            for started_name in started:
-                finish_experiment(started_name)
-                storage.update_experiment_execution(
-                    started_name, "configured",
-                    {"message": "Batch start rolled back because another experiment was already running."},
+        try:
+            if get_active_job(name):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Experiment '{name}' already has an active durable job.",
                 )
+        except DurableQueueError as exc:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Experiment '{name}' is already running.",
-            )
-        started.append(name)
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Durable experiment queue is unavailable. No job was submitted.",
+            ) from exc
 
-    for name in names:
-        storage.update_experiment_execution(
-            name, "running",
-            {"message": "Accepted by the API; research worker is running."},
-        )
-        background_tasks.add_task(_run_registered_experiment_background, name)
+    queued: list[str] = []
+    try:
+        for name in names:
+            enqueue_job(name)
+            queued.append(name)
+            storage.update_experiment_execution(
+                name, "running",
+                {"message": "Queued in Supabase. An independent worker will claim this job."},
+            )
+    except Exception as exc:
+        # A partial batch is explicitly cancelled rather than left as phantom running work.
+        for queued_name in queued:
+            try:
+                request_cancel(queued_name)
+                storage.update_experiment_execution(
+                    queued_name, "cancelling",
+                    {"message": "Batch submission rolled back after another job could not be queued."},
+                )
+            except Exception:
+                pass
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Unable to submit the complete experiment batch: {str(exc)[:300]}",
+        ) from exc
 
     return ExperimentRunResponse(
         experiment_count=len(names),
@@ -970,7 +953,7 @@ def run_experiment(
             ExperimentRunResultResponse(
                 name=name,
                 status="running",
-                result={"message": "Accepted. Refresh the experiment list for live status and completed results."},
+                result={"message": "Accepted into the durable queue. Refresh for status and results."},
                 error=None,
             )
             for name in names
@@ -983,7 +966,7 @@ def run_experiment(
     response_model=ExperimentResponse,
 )
 def cancel_experiment(experiment_name: str) -> ExperimentResponse:
-    """Request cooperative cancellation of a running experiment."""
+    """Persist a cooperative cancellation request for the independent worker."""
     record = storage.get_experiment(experiment_name)
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found.")
@@ -995,16 +978,27 @@ def cancel_experiment(experiment_name: str) -> ExperimentResponse:
             detail=f"Experiment is not running (current status: {record.get('status')}).",
         )
 
-    # If the worker disappeared after a process restart, this also clears
-    # the persisted stale running state instead of leaving it stuck forever.
-    active_worker = request_experiment_cancel(experiment_name)
-    if not active_worker:
-        finish_experiment(experiment_name)
-    storage.update_experiment_execution(
-        experiment_name,
-        "cancelling" if active_worker else "cancelled",
-        {"message": "Stop requested. The current model fold will finish before execution exits." if active_worker else "The previous worker is no longer active; stale running status was cleared."},
-    )
+    try:
+        accepted = request_cancel(experiment_name)
+        if not accepted:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No active durable job exists for this experiment.",
+            )
+        active_job = get_active_job(experiment_name)
+        next_status = "cancelling" if active_job else "cancelled"
+        message = (
+            "Stop requested. The worker will stop at its next cooperative cancellation check."
+            if active_job
+            else "Queued job was cancelled before a worker claimed it."
+        )
+        storage.update_experiment_execution(experiment_name, next_status, {"message": message})
+    except DurableQueueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Durable cancellation service is unavailable.",
+        ) from exc
+
     updated = storage.get_experiment(experiment_name)
     return ExperimentResponse(
         name=updated["name"],
