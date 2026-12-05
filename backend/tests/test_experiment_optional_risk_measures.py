@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pandas as pd
 import pytest
+
+from backend.app.api.v1.experiments import _eligible_fhs_assets
 
 from backend.app.experiments.configuration import (
     ExperimentConfigurationError,
@@ -34,3 +37,30 @@ def test_experiment_can_be_created_without_risk_measures() -> None:
 def test_experiment_still_rejects_unsupported_risk_measures() -> None:
     with pytest.raises(ExperimentConfigurationError, match="unsupported risk measures"):
         parse_experiment_config(_config(["VaR97"]))
+
+
+
+def test_fhs_history_below_minimum_is_reported_without_lowering_threshold() -> None:
+    predictions = pd.DataFrame({
+        "asset_id": ["BTCUSDT"] * 142,
+        "target_return": [0.001] * 142,
+        "prediction": [0.02] * 142,
+    })
+
+    eligible, insufficient = _eligible_fhs_assets(predictions, 250)
+
+    assert eligible == []
+    assert insufficient == {"BTCUSDT": 142}
+
+
+def test_fhs_history_is_checked_per_asset() -> None:
+    predictions = pd.DataFrame({
+        "asset_id": ["BTCUSDT"] * 251 + ["ETHUSDT"] * 249,
+        "target_return": [0.001] * 500,
+        "prediction": [0.02] * 500,
+    })
+
+    eligible, insufficient = _eligible_fhs_assets(predictions, 250)
+
+    assert eligible == ["BTCUSDT"]
+    assert insufficient == {"ETHUSDT": 249}
