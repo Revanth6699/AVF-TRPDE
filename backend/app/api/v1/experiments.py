@@ -592,10 +592,12 @@ def _load_fold_checkpoint(
         raise RuntimeError(f"Fold checkpoint for model '{model}' is unreadable.") from exc
 
     required = {"fold_id", "timestamp", "asset_id", "prediction", "__checkpoint_identity", "__checkpoint_model"}
-    if not required.issubset(frame.columns):
-        raise RuntimeError(f"Fold checkpoint for model '{model}' is missing required fields.")
+    if frame.empty or not required.issubset(frame.columns):
+        raise RuntimeError(f"Fold checkpoint for model '{model}' is empty or missing required fields.")
     if not frame["__checkpoint_identity"].eq(identity).all() or not frame["__checkpoint_model"].eq(model).all():
         raise RuntimeError(f"Fold checkpoint identity does not match model '{model}'.")
+    if frame.duplicated(["fold_id", "timestamp", "asset_id"]).any():
+        raise RuntimeError(f"Fold checkpoint for model '{model}' contains duplicate predictions.")
     return frame.drop(columns=["__checkpoint_identity", "__checkpoint_model"])
 
 
