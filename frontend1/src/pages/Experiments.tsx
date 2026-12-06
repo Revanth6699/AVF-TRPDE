@@ -350,6 +350,10 @@ export default function Experiments() {
     return status === "completed" || status === "success";
   }).length;
 
+  const failedCount = experiments.filter(
+    (experiment) => experiment.status.toLowerCase() === "failed",
+  ).length;
+
   function toggleSelection(name: string) {
     setSelectedNames((current) =>
       current.includes(name)
@@ -599,6 +603,16 @@ export default function Experiments() {
           <div>
             <span>Completed</span>
             <strong>{completedCount}</strong>
+          </div>
+        </div>
+
+        <div className="experiment-stat-card">
+          <div className="experiment-stat-icon">
+            <CircleAlert size={18} />
+          </div>
+          <div>
+            <span>Failed</span>
+            <strong>{failedCount}</strong>
           </div>
         </div>
 
