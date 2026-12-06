@@ -152,6 +152,8 @@ class WalkForwardRunner:
         predict: PredictionFunction,
         cancel_check: Callable[[], bool] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        resume_predictions: pd.DataFrame | None = None,
+        fold_checkpoint_callback: Callable[[int, int, pd.DataFrame], None] | None = None,
     ) -> WalkForwardRunResult:
         """
         Execute a supplied prediction function across all folds.
@@ -199,6 +201,21 @@ class WalkForwardRunner:
         )
 
         prediction_frames: list[pd.DataFrame] = []
+        cached_folds: dict[int, pd.DataFrame] = {}
+        if resume_predictions is not None and not resume_predictions.empty:
+            if "fold_id" not in resume_predictions.columns:
+                raise WalkForwardRunnerError("Resume checkpoint is missing fold_id.")
+            valid_fold_ids = {fold.fold_id for fold in folds}
+            normalized_fold_ids = pd.to_numeric(resume_predictions["fold_id"], errors="coerce")
+            if normalized_fold_ids.isna().any() or (normalized_fold_ids % 1 != 0).any():
+                raise WalkForwardRunnerError("Resume checkpoint contains invalid fold IDs.")
+            normalized_resume = resume_predictions.copy()
+            normalized_resume["fold_id"] = normalized_fold_ids.astype(int)
+            cached_ids = set(normalized_resume["fold_id"].unique())
+            if cached_ids - valid_fold_ids:
+                raise WalkForwardRunnerError("Resume checkpoint contains unknown fold IDs.")
+            for fold_id, frame in normalized_resume.groupby("fold_id", sort=False):
+                cached_folds[int(fold_id)] = frame.copy()
 
         for fold_index, fold in enumerate(folds, start=1):
             if cancel_check is not None and cancel_check():
@@ -225,21 +242,33 @@ class WalkForwardRunner:
                     f"Fold {fold.fold_id} produced an empty training or test window."
                 )
 
-            predictions = predict(
-                train_data,
-                test_data,
-                fold,
-            )
+            cached = cached_folds.get(fold.fold_id)
+            if cached is not None:
+                predictions = self._validate_predictions(
+                    predictions=cached,
+                    test_data=test_data,
+                    fold=fold,
+                )
+                prediction_frames.append(predictions)
+            else:
+                predictions = predict(
+                    train_data,
+                    test_data,
+                    fold,
+                )
+                predictions = self._validate_predictions(
+                    predictions=predictions,
+                    test_data=test_data,
+                    fold=fold,
+                )
+                prediction_frames.append(predictions)
+                if fold_checkpoint_callback is not None:
+                    fold_checkpoint_callback(
+                        fold_index,
+                        len(folds),
+                        pd.concat(prediction_frames, ignore_index=True).copy(),
+                    )
 
-            predictions = self._validate_predictions(
-                predictions=predictions,
-                test_data=test_data,
-                fold=fold,
-            )
-
-            prediction_frames.append(
-                predictions
-            )
             if progress_callback is not None:
                 progress_callback(fold_index, len(folds))
 
@@ -286,6 +315,8 @@ class WalkForwardRunner:
         feature_columns: tuple[str, ...] | None = None,
         cancel_check: Callable[[], bool] | None = None,
         progress_callback: Callable[[int, int], None] | None = None,
+        resume_predictions: pd.DataFrame | None = None,
+        fold_checkpoint_callback: Callable[[int, int, pd.DataFrame], None] | None = None,
     ) -> WalkForwardResearchResult:
         """
         Execute one locked AVF-TRPDE volatility model.
@@ -387,6 +418,8 @@ class WalkForwardRunner:
             predict=predict,
             cancel_check=cancel_check,
             progress_callback=progress_callback,
+            resume_predictions=resume_predictions,
+            fold_checkpoint_callback=fold_checkpoint_callback,
         )
 
         predictions = result.predictions.copy()
@@ -1200,11 +1233,10 @@ class WalkForwardRunner:
                 train_observations
             )
 
-            train_probabilities = (
-                hmm.filter_probabilities(
-                    train_observations
-                )
-            )
+            # fit() already computes the causal training filter and retains
+            # it as the initial state for test filtering. Reuse that exact
+            # result instead of running the full training sequence twice.
+            train_probabilities = hmm.training_filter_probabilities
 
             test_probabilities = (
                 hmm.filter_after_training(

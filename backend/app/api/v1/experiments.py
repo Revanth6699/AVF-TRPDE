@@ -566,6 +566,67 @@ def _save_model_checkpoint(
     )
 
 
+def _fold_checkpoint_filename(identity: str, model: str) -> str:
+    """Return the immutable-identity artifact key for a model's fold checkpoint."""
+    model_key = hashlib.sha256(model.encode("utf-8")).hexdigest()[:12]
+    return f"fold-checkpoint-{identity}-{model_key}.parquet"
+
+
+def _load_fold_checkpoint(
+    experiment_name: str,
+    identity: str,
+    model: str,
+):
+    """Load validated partial walk-forward predictions for safe fold resumption."""
+    import pandas as pd
+
+    filename = _fold_checkpoint_filename(identity, model)
+    try:
+        payload = storage.download_experiment_artifact(experiment_name, filename)
+    except RecordNotFoundError:
+        return None
+
+    try:
+        frame = pd.read_parquet(BytesIO(payload))
+    except (ValueError, OSError, ImportError) as exc:
+        raise RuntimeError(f"Fold checkpoint for model '{model}' is unreadable.") from exc
+
+    required = {"fold_id", "timestamp", "asset_id", "prediction", "__checkpoint_identity", "__checkpoint_model"}
+    if frame.empty or not required.issubset(frame.columns):
+        raise RuntimeError(f"Fold checkpoint for model '{model}' is empty or missing required fields.")
+    if not frame["__checkpoint_identity"].eq(identity).all() or not frame["__checkpoint_model"].eq(model).all():
+        raise RuntimeError(f"Fold checkpoint identity does not match model '{model}'.")
+    if frame.duplicated(["fold_id", "timestamp", "asset_id"]).any():
+        raise RuntimeError(f"Fold checkpoint for model '{model}' contains duplicate predictions.")
+    return frame.drop(columns=["__checkpoint_identity", "__checkpoint_model"])
+
+
+def _save_fold_checkpoint(
+    experiment_name: str,
+    identity: str,
+    model: str,
+    predictions: Any,
+    cancel_check,
+) -> None:
+    """Persist cumulative completed folds after each successful fold."""
+    if cancel_check():
+        raise ExperimentCancelled("Worker lease lost before fold checkpoint write.")
+    frame = predictions.copy()
+    if frame.empty or "fold_id" not in frame.columns:
+        raise RuntimeError(f"Cannot save an empty or unindexed fold checkpoint for '{model}'.")
+    frame["__checkpoint_identity"] = identity
+    frame["__checkpoint_model"] = model
+    frame_buffer = BytesIO()
+    frame.to_parquet(frame_buffer, index=False)
+    storage.upload_experiment_artifact(
+        experiment_name,
+        _fold_checkpoint_filename(identity, model),
+        frame_buffer.getvalue(),
+    )
+    if cancel_check():
+        raise ExperimentCancelled("Worker lease lost after fold checkpoint write.")
+
+
 def _execute_research(
     experiment: Any,
     record: dict[str, Any],
@@ -611,7 +672,11 @@ def _execute_research(
     )
 
     total_requested_models = len(parameters.get("ablations") or [m for m in experiment.models if m != "HMM"])
-    logger.info("Research job %s: dataset %s resolved with %s rows", experiment.name, dataset_name, len(research_dataframe))
+    data_lineage = dict(research_dataframe.attrs.get("data_lineage", {}))
+    logger.info(
+        "Research job %s: dataset %s resolved with %s research rows; lineage=%s",
+        experiment.name, dataset_name, len(research_dataframe), data_lineage,
+    )
     storage.update_experiment_execution(
         experiment.name, "running",
         {
@@ -619,6 +684,7 @@ def _execute_research(
             "message": "Dataset prepared; starting walk-forward model evaluation.",
             "dataset_name": dataset_name,
             "research_rows": int(len(research_dataframe)),
+            "data_lineage": data_lineage,
             "completed_models": [],
             "total_models": total_requested_models,
             "current_model": None,
@@ -755,6 +821,22 @@ def _execute_research(
                 },
             )
 
+            resume_predictions = None
+            fold_checkpoint_callback = None
+            if model == "Regime-XGBoost":
+                resume_predictions = _load_fold_checkpoint(
+                    experiment.name, checkpoint_identity, model
+                )
+                fold_checkpoint_callback = (
+                    lambda completed, total, frame, model_name=model: _save_fold_checkpoint(
+                        experiment.name,
+                        checkpoint_identity,
+                        model_name,
+                        frame,
+                        cancel_check,
+                    )
+                )
+
             result = runner.run_model(
                 research_dataframe,
                 model=model,
@@ -764,6 +846,8 @@ def _execute_research(
                 xgboost_config=model_parameters["xgboost_config"],
                 feature_columns=feature_columns,
                 cancel_check=cancel_check,
+                resume_predictions=resume_predictions,
+                fold_checkpoint_callback=fold_checkpoint_callback,
                 progress_callback=(
                     lambda completed, total, model_name=model: (
                         storage.update_experiment_execution(
@@ -1038,6 +1122,7 @@ def _execute_research(
         ),
         "risk_measures_requested": list(experiment.risk_measures),
         "risk_analysis": risk_analysis,
+        "data_lineage": data_lineage,
         "ablations_requested": (
             list(ablation_names)
             if requested_ablations is not None
@@ -1074,6 +1159,7 @@ def _execute_research(
         "research_rows": len(
             research_dataframe
         ),
+        "data_lineage": data_lineage,
         "prediction_rows": len(
             combined_predictions
         ),

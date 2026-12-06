@@ -105,7 +105,9 @@ def _validate_ohlcv_frame(dataframe: pd.DataFrame, assets: tuple[str, ...]) -> p
             "invalid observations are not silently dropped."
         )
 
+    rows_before_asset_filter = len(result)
     result = result.loc[result["asset_id"].isin(assets)].copy()
+    rows_filtered_by_asset = rows_before_asset_filter - len(result)
     if result.empty:
         raise DatasetResolutionError("No observations remain for the registered assets.")
 
@@ -115,7 +117,13 @@ def _validate_ohlcv_frame(dataframe: pd.DataFrame, assets: tuple[str, ...]) -> p
             f"Resolved OHLCV data contains {int(duplicate.sum())} duplicate asset/timestamp rows."
         )
 
-    return result.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
+    result = result.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
+    result.attrs["validation_lineage"] = {
+        "input_rows": int(len(dataframe)),
+        "rows_filtered_by_registered_asset": int(rows_filtered_by_asset),
+        "validated_rows": int(len(result)),
+    }
+    return result
 
 
 def _load_raw_dataset(
@@ -177,7 +185,12 @@ def _load_raw_dataset(
         )
 
     result = _validate_ohlcv_frame(dataframe, assets)
+    lineage = dict(result.attrs.get("validation_lineage", {}))
+    rows_before_date_filter = len(result)
     result = result.loc[(result["timestamp"] >= start) & (result["timestamp"] <= end)].copy()
+    lineage["rows_filtered_by_registered_date_range"] = int(rows_before_date_filter - len(result))
+    lineage["resolved_ohlcv_rows"] = int(len(result))
+    result.attrs["ingestion_lineage"] = lineage
     if result.empty:
         raise DatasetResolutionError(
             "No observations remain after applying the registered dataset date and asset constraints."
@@ -259,9 +272,14 @@ def _load_intraday_dataset(
         )
 
     result = _validate_ohlcv_frame(frame, assets)
+    lineage = dict(result.attrs.get("validation_lineage", {}))
     start = _parse_datetime(parameters.get("intraday_start_timestamp", dataset["start_timestamp"]))
     end = _inclusive_end(_parse_datetime(parameters.get("intraday_end_timestamp", dataset["end_timestamp"])))
+    rows_before_date_filter = len(result)
     result = result.loc[(result["timestamp"] >= start) & (result["timestamp"] <= end)].copy()
+    lineage["rows_filtered_by_registered_date_range"] = int(rows_before_date_filter - len(result))
+    lineage["resolved_ohlcv_rows"] = int(len(result))
+    result.attrs["ingestion_lineage"] = lineage
     if result.empty:
         raise DatasetResolutionError("Intraday dataset has no observations in the configured date range.")
     return result.reset_index(drop=True)
@@ -338,6 +356,7 @@ def prepare_research_dataset(
         raise DatasetResolutionError("Input OHLCV dataset must be a non-empty DataFrame.")
 
     assets = tuple(sorted(dataframe["asset_id"].astype(str).str.upper().unique()))
+    input_lineage = dict(dataframe.attrs.get("ingestion_lineage", {}))
     main = _validate_ohlcv_frame(dataframe, assets)
     main["trading_date"] = main["timestamp"].dt.normalize()
     is_intraday = main.duplicated(["asset_id", "trading_date"], keep=False).any()
@@ -345,6 +364,7 @@ def prepare_research_dataset(
     if is_intraday:
         intraday = main
         daily = _daily_ohlcv(intraday)
+        intraday_source_rows = len(intraday)
     else:
         daily = main[["timestamp", "asset_id", *OHLCV_COLUMNS]].copy()
         if intraday_dataframe is None:
@@ -353,14 +373,18 @@ def prepare_research_dataset(
                 "Provide intraday_dataframe or parameters.intraday_path."
             )
         intraday = _validate_ohlcv_frame(intraday_dataframe, assets)
+        intraday_source_rows = len(intraday)
 
+    daily_ohlcv_rows = len(daily)
     daily = daily.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
     daily = _prepare_returns(daily)
+    daily_return_rows = len(daily)
     if daily.empty:
         raise DatasetResolutionError("Daily return preparation produced no observations.")
 
     daily = _merge_realized_volatility(daily, intraday)
     daily = daily.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
+    daily_with_realized_volatility_rows = len(daily)
 
     # Shift across the complete daily calendar. Missing next-day intraday
     # observations remain missing targets; they are never skipped over.
@@ -393,6 +417,19 @@ def prepare_research_dataset(
     result = result.sort_values(["timestamp", "asset_id"], kind="mergesort").reset_index(drop=True)
     if result.duplicated(["asset_id", "timestamp"]).any():
         raise DatasetResolutionError("Research dataset must contain one row per asset/trading day.")
+    result.attrs["data_lineage"] = {
+        **input_lineage,
+        "raw_input_rows": int(len(dataframe)),
+        "intraday_bars_used_for_realized_volatility": int(intraday_source_rows),
+        "daily_ohlcv_rows_before_return_warmup": int(daily_ohlcv_rows),
+        "daily_rows_after_return_warmup": int(daily_return_rows),
+        "daily_rows_after_realized_volatility_join": int(daily_with_realized_volatility_rows),
+        "research_rows_after_next_day_target_validation": int(len(result)),
+        "rows_excluded_during_return_warmup": int(daily_ohlcv_rows - daily_return_rows),
+        "rows_excluded_for_missing_features_or_next_day_target": int(daily_with_realized_volatility_rows - len(result)),
+        "intraday_aggregated_to_daily": bool(is_intraday),
+        "aggregation": "one OHLCV observation per asset and UTC calendar day" if is_intraday else "daily OHLCV retained",
+    }
     return result
 
 
@@ -410,7 +447,12 @@ def resolve_research_dataset(
 
     frequency = str(dataset.get("frequency", "daily")).strip().lower()
     if frequency in INTRADAY_FREQUENCIES:
-        return prepare_research_dataset(raw)
-
-    intraday = _load_intraday_dataset(dataset, parameters=effective_parameters)
-    return prepare_research_dataset(raw, intraday_dataframe=intraday)
+        prepared = prepare_research_dataset(raw)
+    else:
+        intraday = _load_intraday_dataset(dataset, parameters=effective_parameters)
+        prepared = prepare_research_dataset(raw, intraday_dataframe=intraday)
+    lineage = dict(prepared.attrs.get("data_lineage", {}))
+    lineage["registered_source_rows"] = int(dataset.get("row_count", 0) or 0)
+    lineage["registered_source_frequency"] = frequency
+    prepared.attrs["data_lineage"] = lineage
+    return prepared

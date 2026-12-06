@@ -81,6 +81,16 @@ def test_intraday_input_becomes_one_daily_observation_per_asset() -> None:
     assert len(result) == 2
     assert result["timestamp"].is_monotonic_increasing
 
+    lineage = result.attrs["data_lineage"]
+    assert lineage["raw_input_rows"] == len(intraday)
+    assert lineage["intraday_bars_used_for_realized_volatility"] == len(intraday)
+    assert lineage["daily_ohlcv_rows_before_return_warmup"] == 4
+    assert lineage["daily_rows_after_return_warmup"] == 3
+    assert lineage["research_rows_after_next_day_target_validation"] == 2
+    assert lineage["rows_excluded_during_return_warmup"] == 1
+    assert lineage["rows_excluded_for_missing_features_or_next_day_target"] == 1
+    assert lineage["intraday_aggregated_to_daily"] is True
+
 
 def test_daily_input_requires_separate_intraday_observations() -> None:
     with pytest.raises(DatasetResolutionError, match="cannot produce intraday realized variance"):
