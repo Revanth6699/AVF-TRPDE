@@ -1529,11 +1529,11 @@ class WalkForwardRunner:
             )
 
         if (
-            prediction_values < 0
+            prediction_values <= 0
         ).any():
             raise WalkForwardRunnerError(
-                f"Fold {fold.fold_id} predictions contain "
-                "negative volatility values."
+                f"Fold {fold.fold_id} predictions must be strictly positive "
+                "for variance-based evaluation."
             )
 
         if len(result) != len(test_data):
