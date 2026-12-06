@@ -206,10 +206,15 @@ class WalkForwardRunner:
             if "fold_id" not in resume_predictions.columns:
                 raise WalkForwardRunnerError("Resume checkpoint is missing fold_id.")
             valid_fold_ids = {fold.fold_id for fold in folds}
-            cached_ids = set(pd.to_numeric(resume_predictions["fold_id"], errors="coerce").dropna().astype(int))
+            normalized_fold_ids = pd.to_numeric(resume_predictions["fold_id"], errors="coerce")
+            if normalized_fold_ids.isna().any() or (normalized_fold_ids % 1 != 0).any():
+                raise WalkForwardRunnerError("Resume checkpoint contains invalid fold IDs.")
+            normalized_resume = resume_predictions.copy()
+            normalized_resume["fold_id"] = normalized_fold_ids.astype(int)
+            cached_ids = set(normalized_resume["fold_id"].unique())
             if cached_ids - valid_fold_ids:
                 raise WalkForwardRunnerError("Resume checkpoint contains unknown fold IDs.")
-            for fold_id, frame in resume_predictions.groupby("fold_id", sort=False):
+            for fold_id, frame in normalized_resume.groupby("fold_id", sort=False):
                 cached_folds[int(fold_id)] = frame.copy()
 
         for fold_index, fold in enumerate(folds, start=1):
