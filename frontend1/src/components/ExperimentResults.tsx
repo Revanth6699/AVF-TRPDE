@@ -83,16 +83,20 @@ export default function ExperimentResults({ experimentName, result }: Props) {
       <div className="experiment-interpretation">
         <div className="page-eyebrow">RESEARCH INTERPRETATION</div>
         <h3>What the results mean</h3>
-        {primary && best && other ? (
+        {primary && best ? (
           <>
-            <p><strong>{best.model}</strong> recorded the lowest {primary.metric} ({fmt(best.value)}) compared with {other.model} ({fmt(other.value)}), a {improvement === null ? "—" : pct(improvement)} lower loss on this out-of-sample sample. {primary.metric} is a loss metric, so lower is better.</p>
+            {other ? (
+              <p><strong>{best.model}</strong> recorded the lowest {primary.metric} ({fmt(best.value)}) compared with {other.model} ({fmt(other.value)}), a {improvement === null ? "—" : pct(improvement)} lower loss on this out-of-sample sample. {primary.metric} is a loss metric, so lower is better.</p>
+            ) : (
+              <p>Evaluation metrics are available for <strong>{best.model}</strong>. This experiment evaluated one model, so a cross-model ranking or relative improvement cannot be calculated. {primary.metric} is a loss metric; lower values indicate lower forecast loss, but this result alone does not establish superiority over another model.</p>
+            )}
             <ul className="experiment-interpretation-metrics">{metricNarratives.map((line) => <li key={line}>{line}</li>)}</ul>
-            {pValue !== null ? (
+            {other && pValue !== null ? (
               <p>The paired Diebold–Mariano test for QLIKE reports p = {pValue.toFixed(4)}. {pValue < 0.05 ? "This comparison is statistically significant at the 5% level." : "This does not establish a statistically significant difference at the 5% level; treat the apparent ranking as descriptive rather than proof of superiority."}</p>
-            ) : <p>A paired significance test is not available for this model comparison.</p>}
-            {mcs?.included_models?.length ? <p>The {((mcs.confidence_level ?? 0.9) * 100).toFixed(0)}% model-confidence-set procedure retained: {mcs.included_models.join(", ")}. Inclusion means the test did not eliminate these models; it does not prove they are equivalent.</p> : null}
+            ) : <p>A paired significance test is not available because at least two models with common out-of-sample observations are required.</p>}
+            {other && mcs?.included_models?.length ? <p>The {((mcs.confidence_level ?? 0.9) * 100).toFixed(0)}% model-confidence-set procedure retained: {mcs.included_models.join(", ")}. Inclusion means the test did not eliminate these models; it does not prove they are equivalent.</p> : null}
           </>
-        ) : <p>Metric values are not available in the expected evaluation structure, so no model ranking is inferred.</p>}
+        ) : <p>Evaluation metrics are not present in the saved evaluation data for this experiment. No model ranking is inferred.</p>}
         <p className="experiment-interpretation-caveat">Interpretation is limited to this dataset, asset, forecast horizon and walk-forward evaluation window. It is not evidence of future trading profitability.</p>
       </div>
 
