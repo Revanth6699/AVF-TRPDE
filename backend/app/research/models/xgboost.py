@@ -102,7 +102,7 @@ class XGBoostVolatility:
         )
 
         self._feature_columns: tuple[str, ...] | None = None
-        self._forecast_floor = float(np.finfo(float).tiny)
+        self._forecast_floor = float(np.sqrt(np.finfo(float).tiny))
         self._fitted = False
 
     @property
@@ -165,7 +165,7 @@ class XGBoostVolatility:
             # setting the floor from this fold's training targets only.
             self._forecast_floor = max(
                 float(np.min(positive_targets)) * 1e-6,
-                float(np.finfo(float).tiny),
+                float(np.sqrt(np.finfo(float).tiny)),
             )
         self._feature_columns = columns
         self._fitted = True
