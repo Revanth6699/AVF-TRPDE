@@ -448,10 +448,11 @@ def build_loss_matrix(
         elif loss_name == "rmse":
             pointwise = np.square(errors)
         else:
-            if (actual_values <= 0).any() or (values <= 0).any():
-                raise MCSError("QLIKE requires positive actual and forecast values.")
-            ratio = np.square(actual_values / values)
-            pointwise = ratio - np.log(ratio) - 1.0
+            if (actual_values < 0).any() or (values <= 0).any():
+                raise MCSError("QLIKE requires non-negative actuals and positive forecasts.")
+            actual_variance = np.square(actual_values)
+            forecast_variance = np.square(values)
+            pointwise = np.log(forecast_variance) + actual_variance / forecast_variance
         columns[name] = pointwise
     return pd.DataFrame(columns, index=np.arange(len(actual_values)))
 
