@@ -176,7 +176,10 @@ def run_forever(stop_event: threading.Event) -> None:
 def start_background_worker() -> bool:
     """Start one queue-draining thread when durable persistence is configured."""
     global _background_thread, _background_stop
-    enabled = os.getenv("AVF_INLINE_WORKER_ENABLED", "true").strip().lower()
+    # Production queue execution is handled by the independent scheduled
+    # GitHub Actions worker. Do not consume the constrained Render API
+    # process for long-running model fitting unless explicitly opted in.
+    enabled = os.getenv("AVF_INLINE_WORKER_ENABLED", "false").strip().lower()
     if enabled in {"0", "false", "no", "off"}:
         logger.info("Inline durable worker disabled by AVF_INLINE_WORKER_ENABLED.")
         return False
