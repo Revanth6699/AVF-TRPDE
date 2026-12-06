@@ -105,7 +105,9 @@ def _validate_ohlcv_frame(dataframe: pd.DataFrame, assets: tuple[str, ...]) -> p
             "invalid observations are not silently dropped."
         )
 
+    rows_before_asset_filter = len(result)
     result = result.loc[result["asset_id"].isin(assets)].copy()
+    rows_filtered_by_asset = rows_before_asset_filter - len(result)
     if result.empty:
         raise DatasetResolutionError("No observations remain for the registered assets.")
 
@@ -115,7 +117,13 @@ def _validate_ohlcv_frame(dataframe: pd.DataFrame, assets: tuple[str, ...]) -> p
             f"Resolved OHLCV data contains {int(duplicate.sum())} duplicate asset/timestamp rows."
         )
 
-    return result.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
+    result = result.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
+    result.attrs["validation_lineage"] = {
+        "input_rows": int(len(dataframe)),
+        "rows_filtered_by_registered_asset": int(rows_filtered_by_asset),
+        "validated_rows": int(len(result)),
+    }
+    return result
 
 
 def _load_raw_dataset(
@@ -177,7 +185,12 @@ def _load_raw_dataset(
         )
 
     result = _validate_ohlcv_frame(dataframe, assets)
+    lineage = dict(result.attrs.get("validation_lineage", {}))
+    rows_before_date_filter = len(result)
     result = result.loc[(result["timestamp"] >= start) & (result["timestamp"] <= end)].copy()
+    lineage["rows_filtered_by_registered_date_range"] = int(rows_before_date_filter - len(result))
+    lineage["resolved_ohlcv_rows"] = int(len(result))
+    result.attrs["ingestion_lineage"] = lineage
     if result.empty:
         raise DatasetResolutionError(
             "No observations remain after applying the registered dataset date and asset constraints."
@@ -259,9 +272,14 @@ def _load_intraday_dataset(
         )
 
     result = _validate_ohlcv_frame(frame, assets)
+    lineage = dict(result.attrs.get("validation_lineage", {}))
     start = _parse_datetime(parameters.get("intraday_start_timestamp", dataset["start_timestamp"]))
     end = _inclusive_end(_parse_datetime(parameters.get("intraday_end_timestamp", dataset["end_timestamp"])))
+    rows_before_date_filter = len(result)
     result = result.loc[(result["timestamp"] >= start) & (result["timestamp"] <= end)].copy()
+    lineage["rows_filtered_by_registered_date_range"] = int(rows_before_date_filter - len(result))
+    lineage["resolved_ohlcv_rows"] = int(len(result))
+    result.attrs["ingestion_lineage"] = lineage
     if result.empty:
         raise DatasetResolutionError("Intraday dataset has no observations in the configured date range.")
     return result.reset_index(drop=True)
