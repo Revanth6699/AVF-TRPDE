@@ -292,9 +292,9 @@ def _calculate_loss(
         values = errors**2
 
     elif loss == "qlike":
-        if (actual <= 0).any():
+        if (actual < 0).any():
             raise ForecastMetricError(
-                "QLIKE requires actual values greater than zero."
+                "QLIKE requires non-negative actual values."
             )
 
         if (forecast <= 0).any():
@@ -302,15 +302,11 @@ def _calculate_loss(
                 "QLIKE requires forecast values greater than zero."
             )
 
-        # Inputs are standard deviations; canonical QLIKE compares
-        # the corresponding variance proxy and variance forecast.
-        ratio = np.square(actual / forecast)
-
-        values = (
-            ratio
-            - np.log(ratio)
-            - 1.0
-        )
+        # Inputs are standard deviations. This canonical variance QLIKE
+        # remains finite when realized variance is exactly zero.
+        actual_variance = np.square(actual)
+        forecast_variance = np.square(forecast)
+        values = np.log(forecast_variance) + actual_variance / forecast_variance
 
     else:
         raise DieboldMarianoError(
