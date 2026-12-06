@@ -827,6 +827,24 @@ def _execute_research(
                 resume_predictions = _load_fold_checkpoint(
                     experiment.name, checkpoint_identity, model
                 )
+                if resume_predictions is not None and not resume_predictions.empty:
+                    resumed_folds = int(resume_predictions["fold_id"].nunique())
+                    total_folds = len(tuple(runner.splitter.split(research_dataframe)))
+                    storage.update_experiment_execution(
+                        experiment.name, "running",
+                        {
+                            "phase": "model_running",
+                            "message": f"Resuming Regime-XGBoost from fold {resumed_folds + 1} of {total_folds}.",
+                            "dataset_name": dataset_name,
+                            "research_rows": int(len(research_dataframe)),
+                            "data_lineage": data_lineage,
+                            "completed_models": list(model_results),
+                            "total_models": len(executable_models),
+                            "current_model": model,
+                            "completed_folds": resumed_folds,
+                            "total_folds": total_folds,
+                        },
+                    )
                 fold_checkpoint_callback = (
                     lambda completed, total, frame, model_name=model: _save_fold_checkpoint(
                         experiment.name,
