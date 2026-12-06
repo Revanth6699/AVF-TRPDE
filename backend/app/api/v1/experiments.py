@@ -670,7 +670,11 @@ def _execute_research(
     )
 
     total_requested_models = len(parameters.get("ablations") or [m for m in experiment.models if m != "HMM"])
-    logger.info("Research job %s: dataset %s resolved with %s rows", experiment.name, dataset_name, len(research_dataframe))
+    data_lineage = dict(research_dataframe.attrs.get("data_lineage", {}))
+    logger.info(
+        "Research job %s: dataset %s resolved with %s research rows; lineage=%s",
+        experiment.name, dataset_name, len(research_dataframe), data_lineage,
+    )
     storage.update_experiment_execution(
         experiment.name, "running",
         {
@@ -678,6 +682,7 @@ def _execute_research(
             "message": "Dataset prepared; starting walk-forward model evaluation.",
             "dataset_name": dataset_name,
             "research_rows": int(len(research_dataframe)),
+            "data_lineage": data_lineage,
             "completed_models": [],
             "total_models": total_requested_models,
             "current_model": None,
@@ -1111,6 +1116,7 @@ def _execute_research(
         ),
         "risk_measures_requested": list(experiment.risk_measures),
         "risk_analysis": risk_analysis,
+        "data_lineage": data_lineage,
         "ablations_requested": (
             list(ablation_names)
             if requested_ablations is not None
