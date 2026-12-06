@@ -77,9 +77,13 @@ def evaluate_walk_forward_predictions(
         raise WalkForwardEvaluationError("Predictions contain missing or invalid values.")
     if not np.isfinite(frame[["prediction", "actual_volatility"]].to_numpy(dtype=float)).all():
         raise WalkForwardEvaluationError("Predictions contain non-finite numeric values.")
-    if (frame["prediction"] <= 0).any() or (frame["actual_volatility"] <= 0).any():
+    if (frame["prediction"] <= 0).any():
         raise WalkForwardEvaluationError(
-            "Volatility forecasts and realized-volatility targets must be strictly positive."
+            "Volatility forecasts must be strictly positive for QLIKE."
+        )
+    if (frame["actual_volatility"] < 0).any():
+        raise WalkForwardEvaluationError(
+            "Realized-volatility targets must not be negative."
         )
     if frame.duplicated(["asset_id", "timestamp", "model"]).any():
         raise WalkForwardEvaluationError(
@@ -184,10 +188,13 @@ def evaluate_walk_forward_predictions(
                             "loss": "QLIKE",
                         }
                     asset_result["pairwise_diebold_mariano"][model] = dm
-                    # QLIKE is defined on variance. Predictions and targets
-                    # are volatility (standard deviation), so square their ratio.
-                    ratio = np.square(reference_actual / forecast)
-                    loss_matrix.append(ratio - np.log(ratio) - 1.0)
+                    # Canonical QLIKE on variance; zero realized variance is valid.
+                    actual_variance = np.square(reference_actual)
+                    forecast_variance = np.square(forecast)
+                    loss_matrix.append(
+                        np.log(forecast_variance)
+                        + actual_variance / forecast_variance
+                    )
 
                 if len(aligned) >= 10:
                     mcs_result = model_confidence_set(
@@ -247,8 +254,9 @@ def _moving_block_metric_interval(
             return float(np.mean(np.abs(y - yhat)))
         if metric == "rmse":
             return float(np.sqrt(np.mean(np.square(y - yhat))))
-        ratio = np.square(y / yhat)
-        return float(np.mean(ratio - np.log(ratio) - 1.0))
+        forecast_variance = np.square(yhat)
+        actual_variance = np.square(y)
+        return float(np.mean(np.log(forecast_variance) + actual_variance / forecast_variance))
 
     for index in range(samples):
         indices: list[int] = []

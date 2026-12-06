@@ -11,6 +11,7 @@ from backend.app.research.walk_forward.runner import (
     _update_gjr_variance,
 )
 from backend.app.research.walk_forward.splitter import WalkForwardSplitter
+from backend.app.research.models.xgboost import XGBoostVolatility
 
 
 def test_ewma_forecast_uses_observed_test_day_return_for_next_day_target() -> None:
@@ -129,3 +130,15 @@ def test_walk_forward_resumes_from_last_persisted_fold_without_recomputing() -> 
     assert result.prediction_count == 4
     assert sorted(result.predictions["fold_id"].unique().tolist()) == [1, 2, 3, 4]
     assert not result.predictions.duplicated(["timestamp", "asset_id"]).any()
+
+def test_xgboost_zero_forecast_is_floored_using_training_target_scale() -> None:
+    model = XGBoostVolatility()
+    model._feature_columns = ("feature",)
+    model._forecast_floor = 2e-8
+    model._fitted = True
+    model._model = SimpleNamespace(predict=lambda features: np.array([0.0, 0.02]))
+
+    predictions = model.predict(pd.DataFrame({"feature": [1.0, 2.0]}))
+
+    np.testing.assert_allclose(predictions, np.array([2e-8, 0.02]))
+    assert np.all(predictions > 0)
