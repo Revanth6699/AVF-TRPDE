@@ -69,7 +69,9 @@ def test_evaluation_rejects_zero_forecast_but_accepts_zero_realized_volatility()
         evaluate_walk_forward_predictions(frame, n_bootstrap=100)
 
     frame = _predictions()
-    frame.loc[0, "actual_volatility"] = 0.0
+    zero_timestamp = frame.loc[0, "timestamp"]
+    zero_mask = (frame["asset_id"] == "ASSET_A") & (frame["timestamp"] == zero_timestamp)
+    frame.loc[zero_mask, "actual_volatility"] = 0.0
     result = evaluate_walk_forward_predictions(frame, n_bootstrap=100)
     assert np.isfinite(result["assets"]["ASSET_A"]["model_metrics"]["XGBoost"]["QLIKE"]["value"])
 
