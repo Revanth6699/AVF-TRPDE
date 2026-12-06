@@ -10,6 +10,7 @@ from backend.app.research.walk_forward.runner import (
     WalkForwardRunner,
     _update_gjr_variance,
 )
+from backend.app.research.walk_forward.splitter import WalkForwardSplitter
 
 
 def test_ewma_forecast_uses_observed_test_day_return_for_next_day_target() -> None:
@@ -77,3 +78,54 @@ def test_gjr_filter_updates_with_observed_return_without_refitting_parameters() 
     )
 
     assert np.isclose(actual, expected)
+
+
+def test_walk_forward_resumes_from_last_persisted_fold_without_recomputing() -> None:
+    dataframe = pd.DataFrame(
+        {
+            "timestamp": pd.date_range("2024-01-01", periods=7, freq="D"),
+            "asset_id": ["BTCUSD"] * 7,
+        }
+    )
+    runner = WalkForwardRunner(
+        WalkForwardSplitter(train_size=3, test_size=1, step_size=1)
+    )
+    saved_checkpoints: list[pd.DataFrame] = []
+
+    def interrupted_predict(train_data, test_data, fold):
+        if fold.fold_id == 3:
+            raise RuntimeError("simulated worker interruption")
+        return test_data[["timestamp", "asset_id"]].assign(prediction=0.01)
+
+    try:
+        runner.run(
+            dataframe,
+            interrupted_predict,
+            fold_checkpoint_callback=lambda completed, total, frame: saved_checkpoints.append(frame.copy()),
+        )
+    except RuntimeError as exc:
+        assert str(exc) == "simulated worker interruption"
+    else:
+        raise AssertionError("Expected the simulated interruption.")
+
+    assert saved_checkpoints
+    checkpoint = saved_checkpoints[-1]
+    assert checkpoint["fold_id"].nunique() == 2
+
+    recomputed_folds: list[int] = []
+
+    def resumed_predict(train_data, test_data, fold):
+        recomputed_folds.append(fold.fold_id)
+        return test_data[["timestamp", "asset_id"]].assign(prediction=0.01)
+
+    result = runner.run(
+        dataframe,
+        resumed_predict,
+        resume_predictions=checkpoint,
+    )
+
+    assert recomputed_folds == [3, 4]
+    assert result.fold_count == 4
+    assert result.prediction_count == 4
+    assert sorted(result.predictions["fold_id"].unique().tolist()) == [1, 2, 3, 4]
+    assert not result.predictions.duplicated(["timestamp", "asset_id"]).any()
