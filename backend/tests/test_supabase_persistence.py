@@ -127,9 +127,26 @@ def test_supabase_storage_restores_dataset_experiment_results_and_reports(monkey
     assert recovered.list_risks("experiment-1")[0]["model"] == "EWMA"
     assert recovered.list_portfolios("experiment-1")[0]["strategy"] == "static"
     assert recovered.list_stress_results("experiment-1")[0]["strategy"] == "static"
+    # A worker can update Supabase while this API process retains stale DuckDB state.
+    # Force the local cache backwards and verify reads still use the remote record.
+    connection = recovered._connect()
+    try:
+        connection.execute("UPDATE experiments SET status = 'failed' WHERE name = 'experiment-1'")
+    finally:
+        connection.close()
+    remote_record = tables["avf_experiments"][0]["record"]
+    remote_record["status"] = "completed"
+    assert recovered.get_experiment("experiment-1")["status"] == "completed"
+    assert recovered.list_experiments()[0]["status"] == "completed"
+
+    recovered.update_experiment_execution(
+        "experiment-1", "completed", {"prediction_rows": 12, "source": "remote"},
+    )
     recovered_experiment = recovered.get_experiment("experiment-1")
     assert recovered_experiment["status"] == "completed"
-    assert recovered_experiment["execution_result"]["prediction_rows"] == 12
+    assert recovered_experiment["execution_result"] == {
+        "prediction_rows": 12, "source": "remote",
+    }
     assert recovered.get_report("experiment-1", "summary")["status"] == "completed"
     assert recovered.download_experiment_artifact("experiment-1", "metadata.json") == b'{"evaluation": {}}'
     assert recovered.materialize_dataset_file("fingerprint-1", ".csv").read_bytes() == dataset_file
