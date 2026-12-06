@@ -10,7 +10,7 @@ from backend.app.research.regimes.hmm import HMMConfig, HMMError, HMMRegimeDetec
 def test_training_filter_probabilities_require_a_fitted_model() -> None:
     detector = HMMRegimeDetector(HMMConfig(n_components=2, covariance_type="diag"))
 
-    with pytest.raises(HMMError, match="not fitted"):
+    with pytest.raises(HMMError, match="has not been fitted"):
         _ = detector.training_filter_probabilities
 
 
