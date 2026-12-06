@@ -78,42 +78,30 @@ def calculate_qlike(
     forecast: np.ndarray | pd.Series | list[float],
 ) -> float:
     """
-    Calculate QLIKE loss for volatility forecasts.
+    Calculate canonical QLIKE loss on variance.
 
-    QLIKE is calculated on variance, not standard deviation.
-    For volatility inputs, variance is volatility squared:
-
-        QLIKE = mean(
-            actual_variance / forecast_variance
-            - log(actual_variance / forecast_variance)
-            - 1
-        )
-
-    Both actual and forecast volatility values must be
-    strictly positive.
+    Inputs are volatility standard deviations. The canonical loss is
+    log(forecast_variance) + actual_variance / forecast_variance.
+    Realized variance may be zero; forecast variance must be positive.
     """
     actual_array, forecast_array = _prepare_inputs(
         actual,
         forecast,
         require_positive_forecast=True,
     )
-
-    if np.any(actual_array <= 0):
+    if np.any(actual_array < 0):
         raise ForecastMetricError(
-            "Actual volatility values must be strictly positive "
-            "for QLIKE."
+            "Actual volatility values must not be negative for QLIKE."
         )
 
-    # The supplied series are standard deviations (volatility).
-    # Canonical QLIKE is defined on variance forecasts/proxies.
-    ratio = np.square(actual_array / forecast_array)
-
+    actual_variance = np.square(actual_array)
+    forecast_variance = np.square(forecast_array)
     qlike_values = (
-        ratio
-        - np.log(ratio)
-        - 1.0
+        np.log(forecast_variance)
+        + actual_variance / forecast_variance
     )
-
+    if not np.isfinite(qlike_values).all():
+        raise ForecastMetricError("QLIKE produced non-finite loss values.")
     return float(np.mean(qlike_values))
 
 
