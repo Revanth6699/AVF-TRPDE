@@ -70,6 +70,7 @@ class HMMRegimeDetector:
 
         self._fitted = False
         self._last_filter_probability: np.ndarray | None = None
+        self._training_filter_probabilities: np.ndarray | None = None
 
         self._observation_mean: np.ndarray | None = None
         self._observation_scale: np.ndarray | None = None
@@ -134,13 +135,20 @@ class HMMRegimeDetector:
             initial_probability=self._model.startprob_,
         )
 
-        self._last_filter_probability = (
-            training_probabilities[-1].copy()
-        )
+        self._training_filter_probabilities = training_probabilities.copy()
+        self._last_filter_probability = training_probabilities[-1].copy()
 
         self._fitted = True
 
         return self
+
+    @property
+    def training_filter_probabilities(self) -> np.ndarray:
+        """Return cached fold-local training probabilities without refiltering."""
+        self._require_fitted()
+        if self._training_filter_probabilities is None:
+            raise HMMError("Training filter probabilities are unavailable.")
+        return self._training_filter_probabilities.copy()
 
     def filter_probabilities(
         self,
@@ -230,9 +238,7 @@ class HMMRegimeDetector:
             observations
         )
 
-        probabilities = self.filter_probabilities(
-            observations
-        )
+        probabilities = self.training_filter_probabilities
 
         probability_columns = [
             f"regime_probability_{index}"
