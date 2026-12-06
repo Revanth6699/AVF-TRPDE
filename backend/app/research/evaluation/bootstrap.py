@@ -182,10 +182,9 @@ def bootstrap_metric(
         )
 
     if metric_name == "qlike":
-        if np.any(actual_array <= 0):
+        if np.any(actual_array < 0):
             raise BootstrapError(
-                "Actual values must be strictly positive "
-                "for QLIKE."
+                "Actual values must be non-negative for QLIKE."
             )
 
         if np.any(forecast_array <= 0):
@@ -222,16 +221,13 @@ def bootstrap_metric(
                 )
             )
 
-        # QLIKE is defined on variance; inputs are volatility standard deviations.
-        ratio = np.square(sample_actual / sample_forecast)
-
-        return float(
-            np.mean(
-                ratio
-                - np.log(ratio)
-                - 1.0
-            )
-        )
+        # Canonical variance QLIKE is finite for zero realized variance.
+        actual_variance = np.square(sample_actual)
+        forecast_variance = np.square(sample_forecast)
+        return float(np.mean(
+            np.log(forecast_variance)
+            + actual_variance / forecast_variance
+        ))
 
     return _bootstrap_indices(
         observations=len(actual_array),
