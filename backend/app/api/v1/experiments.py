@@ -819,9 +819,21 @@ def _execute_research(
                 },
             )
 
-            resume_predictions = _load_fold_checkpoint(
-                experiment.name, checkpoint_identity, model
-            )
+            resume_predictions = None
+            fold_checkpoint_callback = None
+            if model == "Regime-XGBoost":
+                resume_predictions = _load_fold_checkpoint(
+                    experiment.name, checkpoint_identity, model
+                )
+                fold_checkpoint_callback = (
+                    lambda completed, total, frame, model_name=model: _save_fold_checkpoint(
+                        experiment.name,
+                        checkpoint_identity,
+                        model_name,
+                        frame,
+                        cancel_check,
+                    )
+                )
 
             result = runner.run_model(
                 research_dataframe,
@@ -833,15 +845,7 @@ def _execute_research(
                 feature_columns=feature_columns,
                 cancel_check=cancel_check,
                 resume_predictions=resume_predictions,
-                fold_checkpoint_callback=(
-                    lambda completed, total, frame, model_name=model: _save_fold_checkpoint(
-                        experiment.name,
-                        checkpoint_identity,
-                        model_name,
-                        frame,
-                        cancel_check,
-                    )
-                ),
+                fold_checkpoint_callback=fold_checkpoint_callback,
                 progress_callback=(
                     lambda completed, total, model_name=model: (
                         storage.update_experiment_execution(
