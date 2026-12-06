@@ -1159,6 +1159,7 @@ def _execute_research(
         "research_rows": len(
             research_dataframe
         ),
+        "data_lineage": data_lineage,
         "prediction_rows": len(
             combined_predictions
         ),
