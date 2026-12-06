@@ -188,10 +188,13 @@ def evaluate_walk_forward_predictions(
                             "loss": "QLIKE",
                         }
                     asset_result["pairwise_diebold_mariano"][model] = dm
-                    # QLIKE is defined on variance. Predictions and targets
-                    # are volatility (standard deviation), so square their ratio.
-                    ratio = np.square(reference_actual / forecast)
-                    loss_matrix.append(ratio - np.log(ratio) - 1.0)
+                    # Canonical QLIKE on variance; zero realized variance is valid.
+                    actual_variance = np.square(reference_actual)
+                    forecast_variance = np.square(forecast)
+                    loss_matrix.append(
+                        np.log(forecast_variance)
+                        + actual_variance / forecast_variance
+                    )
 
                 if len(aligned) >= 10:
                     mcs_result = model_confidence_set(
