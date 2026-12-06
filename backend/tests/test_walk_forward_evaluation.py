@@ -62,20 +62,25 @@ def test_evaluation_rejects_duplicate_model_timestamp_rows() -> None:
         evaluate_walk_forward_predictions(frame, n_bootstrap=100)
 
 
-def test_evaluation_requires_positive_realized_volatility_and_forecasts() -> None:
+def test_evaluation_rejects_zero_forecast_but_accepts_zero_realized_volatility() -> None:
     frame = _predictions()
     frame.loc[0, "prediction"] = 0.0
-
-    with pytest.raises(WalkForwardEvaluationError, match="strictly positive"):
+    with pytest.raises(WalkForwardEvaluationError, match="forecasts must be strictly positive"):
         evaluate_walk_forward_predictions(frame, n_bootstrap=100)
+
+    frame = _predictions()
+    frame.loc[0, "actual_volatility"] = 0.0
+    result = evaluate_walk_forward_predictions(frame, n_bootstrap=100)
+    assert np.isfinite(result["assets"]["ASSET_A"]["model_metrics"]["XGBoost"]["QLIKE"]["value"])
 
 
 
 def test_qlike_uses_variance_ratio_for_volatility_inputs() -> None:
     actual_volatility = np.array([0.10, 0.20])
     forecast_volatility = np.array([0.20, 0.10])
-    variance_ratio = np.square(actual_volatility / forecast_volatility)
-    expected = float(np.mean(variance_ratio - np.log(variance_ratio) - 1.0))
+    actual_variance = np.square(actual_volatility)
+    forecast_variance = np.square(forecast_volatility)
+    expected = float(np.mean(np.log(forecast_variance) + actual_variance / forecast_variance))
 
     result = calculate_qlike(actual_volatility, forecast_volatility)
 
@@ -89,8 +94,9 @@ def test_qlike_definition_is_consistent_across_comparison_tools() -> None:
     forecast_b = np.array([0.09, 0.22, 0.16, 0.17])
 
     def pointwise_qlike(forecast: np.ndarray) -> np.ndarray:
-        ratio = np.square(actual / forecast)
-        return ratio - np.log(ratio) - 1.0
+        actual_variance = np.square(actual)
+        forecast_variance = np.square(forecast)
+        return np.log(forecast_variance) + actual_variance / forecast_variance
 
     expected_a = pointwise_qlike(forecast_a)
     expected_b = pointwise_qlike(forecast_b)
@@ -121,3 +127,27 @@ def test_qlike_definition_is_consistent_across_comparison_tools() -> None:
         random_state=9,
     )
     assert bootstrap.estimate == pytest.approx(float(np.mean(expected_a)))
+
+def test_qlike_and_comparison_tools_support_zero_realized_volatility() -> None:
+    actual = np.array([0.0, 0.02, 0.01, 0.0])
+    forecast_a = np.array([0.01, 0.018, 0.012, 0.008])
+    forecast_b = np.array([0.015, 0.022, 0.009, 0.01])
+    variance_a = np.square(forecast_a)
+    expected = float(np.mean(np.log(variance_a) + np.square(actual) / variance_a))
+
+    assert calculate_qlike(actual, forecast_a) == pytest.approx(expected)
+
+    dm = diebold_mariano_test(actual, forecast_a, forecast_b, loss="qlike")
+    assert np.isfinite(dm.mean_loss_difference)
+
+    losses = build_loss_matrix(
+        actual,
+        {"model_a": forecast_a, "model_b": forecast_b},
+        loss="qlike",
+    )
+    assert np.isfinite(losses.to_numpy()).all()
+
+    bootstrap = bootstrap_metric(
+        actual, forecast_a, metric="qlike", n_bootstrap=100, random_state=5
+    )
+    assert np.isfinite(bootstrap.estimate)
