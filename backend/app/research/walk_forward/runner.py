@@ -1200,11 +1200,10 @@ class WalkForwardRunner:
                 train_observations
             )
 
-            train_probabilities = (
-                hmm.filter_probabilities(
-                    train_observations
-                )
-            )
+            # fit() already computes the causal training filter and retains
+            # it as the initial state for test filtering. Reuse that exact
+            # result instead of running the full training sequence twice.
+            train_probabilities = hmm.training_filter_probabilities
 
             test_probabilities = (
                 hmm.filter_after_training(
