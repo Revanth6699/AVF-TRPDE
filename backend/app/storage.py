@@ -1551,11 +1551,40 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             finally:
                 con.close()
 
+    def get_experiment(self, name: str) -> dict[str, Any] | None:
+        """Read experiment state from Supabase, the durable source of truth."""
+        if not self._supabase_enabled:
+            return super().get_experiment(name)
+        rows = self._rest(
+            "GET",
+            "avf_experiments",
+            params={"select": "record", "name": f"eq.{name}", "limit": "1"},
+        ).json()
+        if not rows:
+            return None
+        record = rows[0].get("record")
+        return dict(record) if isinstance(record, dict) else None
+
+    def list_experiments(self) -> list[dict[str, Any]]:
+        """List experiments from Supabase, never a stale process-local cache."""
+        if not self._supabase_enabled:
+            return super().list_experiments()
+        rows = self._rest(
+            "GET",
+            "avf_experiments",
+            params={"select": "record", "order": "created_at.asc"},
+        ).json()
+        return [
+            dict(item["record"])
+            for item in rows
+            if isinstance(item.get("record"), dict) and item["record"]
+        ]
+
     def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
         if not self._supabase_enabled:
             super().update_experiment_execution(name, status, result)
             return
-        record = super().get_experiment(name)
+        record = self.get_experiment(name)
         if record is None:
             raise RecordNotFoundError(f"Experiment '{name}' does not exist.")
         record["status"] = status
