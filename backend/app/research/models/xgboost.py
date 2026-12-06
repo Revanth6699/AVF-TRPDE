@@ -102,6 +102,7 @@ class XGBoostVolatility:
         )
 
         self._feature_columns: tuple[str, ...] | None = None
+        self._forecast_floor = float(np.finfo(float).tiny)
         self._fitted = False
 
     @property
@@ -158,6 +159,14 @@ class XGBoostVolatility:
                 f"XGBoost fitting failed: {exc}"
             ) from exc
 
+        positive_targets = y[y > 0]
+        if positive_targets.size:
+            # Keep zero predictions out of variance-based scoring while
+            # setting the floor from this fold's training targets only.
+            self._forecast_floor = max(
+                float(np.min(positive_targets)) * 1e-6,
+                float(np.finfo(float).tiny),
+            )
         self._feature_columns = columns
         self._fitted = True
 
@@ -195,6 +204,9 @@ class XGBoostVolatility:
                 "XGBoost produced negative volatility predictions."
             )
 
+        # Volatility forecasts are standard deviations and must be positive.
+        # This affects forecasts only; observed targets are never altered.
+        predictions = np.maximum(predictions, self._forecast_floor)
         return predictions
 
     def fit_predict(
