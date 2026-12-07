@@ -185,10 +185,10 @@ def _load_model_predictions(
             status_code=status.HTTP_409_CONFLICT,
             detail="Prediction artifact contains missing or non-finite forecast values.",
         )
-    if (numeric["actual_volatility"] <= 0).any() or (numeric["prediction"] <= 0).any():
+    if (numeric["actual_volatility"] < 0).any() or (numeric["prediction"] <= 0).any():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Actual and predicted volatility must be strictly positive for QLIKE.",
+            detail="Actual volatility must be non-negative and predicted volatility must be strictly positive for QLIKE.",
         )
     model_frame[["target_return", "actual_volatility", "prediction"]] = numeric
 
