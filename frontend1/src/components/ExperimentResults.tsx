@@ -31,7 +31,7 @@ function JsonValueView({ value, depth = 0 }: { value: JsonValue; depth?: number 
     return <span className="research-data-value">{String(formatJsonScalar(value))}</span>;
   }
   if (Array.isArray(value)) {
-    if (!value.length) return <span className="experiment-json-value">No records</span>;
+    if (!value.length) return <span className="research-data-value">No records</span>;
     if (value.every((item) => item === null || ["string", "number", "boolean"].includes(typeof item))) {
       return <div className="research-data-chips">{value.slice(0, 30).map((item, index) => <span key={index}>{String(formatJsonScalar(item as string | number | boolean | null))}</span>)}{value.length > 30 && <small>+{value.length - 30} more</small>}</div>;
     }
