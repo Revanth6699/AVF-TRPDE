@@ -705,6 +705,19 @@ def _execute_research(
         )
     if risk_history_mode == "consecutive_daily" and runner.splitter.test_size != 1:
         raise ValueError("consecutive_daily risk history requires test_size=1.")
+    if risk_history_mode == "consecutive_daily":
+        for asset_id, asset_rows in research_dataframe.groupby("asset_id", sort=True):
+            daily_timestamps = pd.to_datetime(
+                asset_rows["timestamp"], errors="coerce"
+            ).sort_values().drop_duplicates()
+            gaps_hours = daily_timestamps.diff().dropna().dt.total_seconds().div(3600)
+            if not gaps_hours.empty and not gaps_hours.map(
+                lambda gap: abs(float(gap) - 24.0) <= 6.0
+            ).all():
+                raise ValueError(
+                    "consecutive_daily risk history requires complete 24-hour research observations; "
+                    f"asset '{asset_id}' contains missing or irregular daily timestamps."
+                )
 
     model_parameters = _build_model_parameters(
         parameters
