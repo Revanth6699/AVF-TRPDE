@@ -20,7 +20,7 @@ export interface ForecastResponse {
 export interface ForecastRequest {
   experiment_name: string;
   dataset_name: string;
-  model: string;
+  model?: string;
   assets: string[];
   start_timestamp: string;
   end_timestamp: string;

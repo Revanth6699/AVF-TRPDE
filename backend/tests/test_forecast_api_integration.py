@@ -115,6 +115,42 @@ def test_forecast_api_persists_evaluates_and_compares_common_samples(monkeypatch
     }
 
 
+
+def test_forecast_registration_accepts_zero_realized_volatility(monkeypatch) -> None:
+    artifact = _forecast_artifact()
+    artifact.loc[artifact.index[0], "actual_volatility"] = 0.0
+    stored: dict[str, dict] = {}
+
+    monkeypatch.setattr(
+        forecast_api,
+        "load_experiment_metadata",
+        lambda experiment_name: {"dataset_name": "synthetic-dataset"},
+    )
+    monkeypatch.setattr(
+        forecast_api,
+        "load_experiment_results",
+        lambda experiment_name: artifact.copy(),
+    )
+    monkeypatch.setattr(
+        forecast_api.storage,
+        "upsert_forecast",
+        lambda record: stored.__setitem__(record["model"], record),
+    )
+    monkeypatch.setattr(
+        forecast_api.storage,
+        "get_forecast",
+        lambda experiment_name, model: stored.get(model),
+    )
+
+    created = forecast_api.create_forecast(_request("A0"))
+    assert created.observation_count == 210
+    assert any(point.actual_volatility == 0.0 for point in created.forecasts)
+
+    evaluation = forecast_api.evaluate_forecast(_request("A0"))
+    assert evaluation.observation_count == 210
+    assert all(np.isfinite(metric.value) for metric in evaluation.metrics)
+
+
 def test_forecast_storage_upsert_replaces_existing_model_result(tmp_path) -> None:
     repository = DuckDBStorage(tmp_path / "forecast-test.duckdb")
     original = {

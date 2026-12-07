@@ -1387,6 +1387,44 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         self._persist_result("forecast", record, "model", upsert=True)
         super().upsert_forecast(record)
 
+    def get_forecast(self, experiment_name: str, model: str) -> dict[str, Any] | None:
+        """Read forecast results from Supabase, the durable source of truth."""
+        if not self._supabase_enabled:
+            return super().get_forecast(experiment_name, model)
+        rows = self._rest(
+            "GET",
+            "avf_results",
+            params={
+                "select": "record",
+                "result_type": "eq.forecast",
+                "experiment_name": f"eq.{experiment_name}",
+                "result_key": f"eq.{model}",
+                "limit": "1",
+            },
+        ).json()
+        if not rows:
+            return None
+        record = rows[0].get("record")
+        return dict(record) if isinstance(record, dict) else None
+
+    def list_forecasts(self, experiment_name: str | None = None) -> list[dict[str, Any]]:
+        """List persisted forecasts from Supabase rather than a stale local cache."""
+        if not self._supabase_enabled:
+            return super().list_forecasts(experiment_name)
+        params: dict[str, str] = {
+            "select": "record",
+            "result_type": "eq.forecast",
+            "order": "created_at.asc",
+        }
+        if experiment_name is not None:
+            params["experiment_name"] = f"eq.{experiment_name}"
+        rows = self._rest("GET", "avf_results", params=params).json()
+        return [
+            dict(item["record"])
+            for item in rows
+            if isinstance(item.get("record"), dict) and item["record"]
+        ]
+
     def save_risk(self, record: dict[str, Any]) -> None:
         self._persist_result("risk", record, "model")
         super().save_risk(record)
