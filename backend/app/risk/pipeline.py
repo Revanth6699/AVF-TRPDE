@@ -114,6 +114,7 @@ def calculate_fhs_risk_points(
         # Keep primitive arrays rather than rebuilding and refitting a
         # DataFrame-backed FHS object at every forecast origin.
         standardized_history: list[float] = []
+        standardized_history_timestamps: list[pd.Timestamp] = []
 
         for row_index, row in asset_frame.iterrows():
             if cancel_check is not None and cancel_check():
@@ -140,6 +141,24 @@ def calculate_fhs_risk_points(
                 es_95 = calculate_es_95(simulated_returns)
 
                 if start <= forecast_timestamp <= end:
+                    history_timestamps = pd.DatetimeIndex(standardized_history_timestamps)
+                    history_gaps_hours = (
+                        np.diff(history_timestamps.asi8).astype(float) / 3_600_000_000_000
+                    )
+                    median_gap_hours = (
+                        float(np.median(history_gaps_hours))
+                        if len(history_gaps_hours)
+                        else None
+                    )
+                    max_gap_hours = (
+                        float(np.max(history_gaps_hours))
+                        if len(history_gaps_hours)
+                        else None
+                    )
+                    consecutive_daily = bool(
+                        len(history_gaps_hours)
+                        and np.all(np.abs(history_gaps_hours - 24.0) <= 6.0)
+                    )
                     risk_points.append(
                         {
                             "timestamp": forecast_timestamp,
@@ -150,11 +169,22 @@ def calculate_fhs_risk_points(
                             "actual_return": actual_return,
                             "forecast_volatility": forecast_volatility,
                             "history_count": len(standardized_history),
+                            "history_start_timestamp": str(history_timestamps[0]),
+                            "history_end_timestamp": str(history_timestamps[-1]),
+                            "history_span_days": float(
+                                (history_timestamps[-1] - history_timestamps[0]).total_seconds() / 86_400
+                            ),
+                            "history_median_gap_hours": median_gap_hours,
+                            "history_max_gap_hours": max_gap_hours,
+                            "history_sampling_mode": (
+                                "consecutive_daily" if consecutive_daily else "sampled_or_irregular"
+                            ),
                         }
                     )
 
             # Append only after today's risk forecast to avoid look-ahead bias.
             standardized_history.append(actual_return / forecast_volatility)
+            standardized_history_timestamps.append(forecast_timestamp)
 
     if not risk_points:
         raise RiskPipelineError(
