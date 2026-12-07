@@ -143,7 +143,7 @@ def calculate_fhs_risk_points(
                 if start <= forecast_timestamp <= end:
                     history_timestamps = pd.DatetimeIndex(standardized_history_timestamps)
                     history_gaps_hours = (
-                        np.diff(history_timestamps.asi8).astype(float) / 3_600_000_000_000
+                        pd.Series(history_timestamps).diff().dropna().dt.total_seconds().to_numpy(dtype=float) / 3600.0
                     )
                     median_gap_hours = (
                         float(np.median(history_gaps_hours))
