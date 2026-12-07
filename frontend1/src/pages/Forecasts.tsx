@@ -88,15 +88,15 @@ export default function Forecasts() {
     }
   }
 
-  function buildRequest(): ForecastRequest {
-    if (!experimentName || !datasetName || !model || assets.length === 0 || !start || !end) {
+  function buildRequest(includeModel = true): ForecastRequest {
+    if (!experimentName || !datasetName || (includeModel && !model) || assets.length === 0 || !start || !end) {
       throw new Error("Select an experiment, linked dataset, at least one asset, and a valid date range.");
     }
     if (new Date(start).getTime() > new Date(end).getTime()) throw new Error("Start date must be before end date.");
     return {
       experiment_name: experimentName,
       dataset_name: datasetName,
-      model,
+      ...(includeModel ? { model } : {}),
       assets,
       start_timestamp: toIso(start),
       end_timestamp: toIso(end),
@@ -113,11 +113,11 @@ export default function Forecasts() {
         setDatasetName(result.dataset_name);
         setNotice(`Loaded ${result.observation_count.toLocaleString()} stored observations from the backend.`);
       } else {
-        const request = buildRequest();
+        const request = buildRequest(action !== "compare");
         if (action === "run") {
           const result = await createForecast(request);
           setForecast(result); setComparison(null); setEvaluation(null);
-          setNotice(`Forecast generation completed: ${result.observation_count.toLocaleString()} observations.`);
+          setNotice(`Registered ${result.observation_count.toLocaleString()} existing out-of-sample predictions from the experiment.`);
         } else if (action === "evaluate") {
           const result = await evaluateForecast(request);
           setEvaluation(result);
@@ -148,7 +148,7 @@ export default function Forecasts() {
         <div>
           <div className="page-eyebrow">OUT-OF-SAMPLE FORECAST EVALUATION</div>
           <h1>Volatility forecasts</h1>
-          <p className="page-description">Generate, retrieve and evaluate forecasts using the registered experiment's dataset. The scope below is sent as-is to the backend; no wildcard assets or placeholder dates are used.</p>
+          <p className="page-description">Register, retrieve and evaluate out-of-sample predictions produced by a completed experiment. This page does not train models or launch experiment runs.</p>
         </div>
       </header>
 
@@ -167,7 +167,7 @@ export default function Forecasts() {
         </div>
         <div className="forecast-action-row">
           <button className="secondary-button" type="button" onClick={() => void perform("load")} disabled={busy !== null}><RefreshCw size={14} />Load saved forecast</button>
-          <button className="primary-button" type="button" onClick={() => void perform("run")} disabled={busy !== null}><Play size={14} />{busy === "run" ? "Generating…" : "Generate forecast"}</button>
+          <button className="primary-button" type="button" onClick={() => void perform("run")} disabled={busy !== null}><Play size={14} />{busy === "run" ? "Registering…" : "Register experiment forecasts"}</button>
           <button className="secondary-button" type="button" onClick={() => void perform("evaluate")} disabled={busy !== null}><Activity size={14} />Evaluate</button>
           <button className="secondary-button" type="button" onClick={() => void perform("compare")} disabled={busy !== null}><BarChart3 size={14} />Compare models</button>
         </div>
