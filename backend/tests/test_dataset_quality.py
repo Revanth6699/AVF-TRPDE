@@ -33,6 +33,7 @@ def test_quality_report_flags_duplicates_and_ohlc_errors():
     frame = sample_frame()
     duplicate = frame.iloc[[0]].copy()
     broken = frame.iloc[[1]].copy()
+    broken.loc[:, "timestamp"] = frame["timestamp"].max() + pd.Timedelta(minutes=5)
     broken.loc[:, "high"] = 1.0
     frame = pd.concat([frame, duplicate, broken], ignore_index=True)
 
