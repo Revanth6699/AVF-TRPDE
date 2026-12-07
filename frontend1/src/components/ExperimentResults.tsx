@@ -222,6 +222,7 @@ export default function ExperimentResults({ experimentName, result }: Props) {
     return next;
   });
 
+  const modelNamesKey = modelNames.join("|");
   const forecastDiagnostics = useMemo(() => {
     const rows = predictions.filter((row) => row.asset_id === selectedAsset);
     return modelNames.map((model) => {
@@ -249,7 +250,7 @@ export default function ExperimentResults({ experimentName, result }: Props) {
         largest,
       };
     }).filter((item) => item.count > 0);
-  }, [predictions, selectedAsset, modelNames.join("|")]);
+  }, [predictions, selectedAsset, modelNamesKey]);
 
   const evaluationDesign = (result.evaluation_design ?? {}) as Record<string, unknown>;
 
