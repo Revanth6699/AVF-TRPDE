@@ -28,18 +28,18 @@ function formatJsonScalar(value: string | number | boolean | null) {
 
 function JsonValueView({ value, depth = 0 }: { value: JsonValue; depth?: number }) {
   if (value === null || typeof value !== "object") {
-    return <span className="experiment-json-value">{String(formatJsonScalar(value))}</span>;
+    return <span className="research-data-value">{String(formatJsonScalar(value))}</span>;
   }
   if (Array.isArray(value)) {
     if (!value.length) return <span className="experiment-json-value">No records</span>;
     if (value.every((item) => item === null || ["string", "number", "boolean"].includes(typeof item))) {
-      return <div className="experiment-json-chips">{value.slice(0, 30).map((item, index) => <span key={index}>{String(formatJsonScalar(item as string | number | boolean | null))}</span>)}{value.length > 30 && <small>+{value.length - 30} more</small>}</div>;
+      return <div className="research-data-chips">{value.slice(0, 30).map((item, index) => <span key={index}>{String(formatJsonScalar(item as string | number | boolean | null))}</span>)}{value.length > 30 && <small>+{value.length - 30} more</small>}</div>;
     }
-    return <div className="experiment-json-records">{value.slice(0, 20).map((item, index) => <article className="experiment-json-record" key={index}><strong>Record {index + 1}</strong><JsonValueView value={item as JsonValue} depth={depth + 1} /></article>)}{value.length > 20 && <p className="experiment-section-help">Showing 20 of {value.length} records. Full data remains available in the JSON view.</p>}</div>;
+    return <div className="research-data-records">{value.slice(0, 20).map((item, index) => <article className="research-data-record" key={index}><strong>Record {index + 1}</strong><JsonValueView value={item as JsonValue} depth={depth + 1} /></article>)}{value.length > 20 && <p className="experiment-section-help">Showing 20 of {value.length} records. Full data remains available in the JSON view.</p>}</div>;
   }
   const entries = Object.entries(value);
   if (!entries.length) return <span className="experiment-json-value">No data</span>;
-  return <div className={depth === 0 ? "experiment-json-grid" : "experiment-json-nested"}>{entries.map(([key, item]) => <section className="experiment-json-field" key={key}><h4>{readableLabel(key)}</h4><JsonValueView value={item as JsonValue} depth={depth + 1} /></section>)}</div>;
+  return <div className={depth === 0 ? "research-data-grid" : "research-data-nested"}>{entries.map(([key, item]) => <section className="research-data-field" key={key}><h4>{readableLabel(key)}</h4><JsonValueView value={item as JsonValue} depth={depth + 1} /></section>)}</div>;
 }
 
 export function ResearchDataView({ title, data }: { title: string; data: Record<string, unknown> }) {
