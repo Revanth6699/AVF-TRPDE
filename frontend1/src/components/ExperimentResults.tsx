@@ -42,8 +42,103 @@ function JsonValueView({ value, depth = 0 }: { value: JsonValue; depth?: number 
   return <div className={depth === 0 ? "research-data-grid" : "research-data-nested"}>{entries.map(([key, item]) => <section className="research-data-field" key={key}><h4>{readableLabel(key)}</h4><JsonValueView value={item as JsonValue} depth={depth + 1} /></section>)}</div>;
 }
 
+type RiskBacktest = {
+  measure?: string;
+  asset_id?: string;
+  violations?: number;
+  observations?: number;
+  violation_rate?: number;
+  kupiec_p_value?: number;
+  kupiec_lr?: number;
+  christoffersen_independence_p_value?: number;
+  christoffersen_independence_lr?: number;
+  christoffersen_conditional_coverage_p_value?: number;
+  christoffersen_conditional_coverage_lr?: number;
+};
+
+type RiskModelResult = {
+  status?: string;
+  backtests?: RiskBacktest[];
+  mean_es_95?: number;
+  mean_var_95?: number;
+  mean_var_99?: number;
+  asset_count?: number;
+  risk_points?: number;
+  backtest_warning?: string;
+  required_prior_observations?: number;
+  insufficient_history_by_asset?: unknown;
+};
+
+const riskNumber = (value: unknown, digits = 4) =>
+  typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
+const riskPercent = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(2)}%` : "—";
+
+function RiskAnalysisView({ data }: { data: Record<string, unknown> }) {
+  const models = Object.entries(data).filter((entry): entry is [string, RiskModelResult] =>
+    Boolean(entry[1]) && typeof entry[1] === "object" && !Array.isArray(entry[1])
+  );
+  if (!models.length) return <section className="experiment-results-section experiment-research-data"><h3>Risk analysis</h3><p className="experiment-section-help">No structured risk results were returned.</p></section>;
+
+  const totalAssets = Math.max(0, ...models.map(([, item]) => Number(item.asset_count) || 0));
+  const maxRiskPoints = Math.max(0, ...models.map(([, item]) => Number(item.risk_points) || 0));
+  const priorWindow = Math.max(0, ...models.map(([, item]) => Number(item.required_prior_observations) || 0));
+
+  return (
+    <section className="experiment-results-section risk-dashboard">
+      <div className="risk-dashboard-heading">
+        <div><span className="page-eyebrow">TAIL RISK · OUT-OF-SAMPLE</span><h3>Risk analysis</h3><p>VaR and expected shortfall estimates with exception-frequency and coverage diagnostics.</p></div>
+        <span className="risk-model-count">{models.length} models evaluated</span>
+      </div>
+      <div className="risk-overview-strip">
+        <div><span>Assets</span><strong>{totalAssets || "—"}</strong></div>
+        <div><span>Risk observations</span><strong>{maxRiskPoints ? maxRiskPoints.toLocaleString() : "—"}</strong></div>
+        <div><span>Prior lookback</span><strong>{priorWindow ? `${priorWindow} obs.` : "—"}</strong></div>
+      </div>
+      <div className="risk-model-grid">
+        {models.map(([model, result]) => {
+          const backtests = Array.isArray(result.backtests) ? result.backtests : [];
+          return (
+            <article className="risk-model-panel" key={model}>
+              <header className="risk-model-header">
+                <div><span className="risk-model-kicker">MODEL</span><h4>{readableLabel(model)}</h4></div>
+                <span className={`risk-status ${result.status === "completed" ? "is-complete" : "is-other"}`}>{readableLabel(result.status ?? "unknown")}</span>
+              </header>
+              <div className="risk-measure-grid">
+                <div><span>VaR 95%</span><strong>{riskNumber(result.mean_var_95, 5)}</strong></div>
+                <div><span>VaR 99%</span><strong>{riskNumber(result.mean_var_99, 5)}</strong></div>
+                <div><span>ES 95%</span><strong>{riskNumber(result.mean_es_95, 5)}</strong></div>
+              </div>
+              <div className="risk-backtest-heading"><strong>VaR backtesting</strong><span>{backtests.length} tests</span></div>
+              {backtests.length ? (
+                <div className="risk-table-scroll">
+                  <table className="risk-backtest-table">
+                    <thead><tr><th>Measure</th><th>Exceptions</th><th>Rate</th><th>Kupiec p</th><th>Independence p</th><th>Coverage p</th></tr></thead>
+                    <tbody>{backtests.map((test, index) => <tr key={`${test.measure ?? "test"}-${test.asset_id ?? "asset"}-${index}`}>
+                      <td><strong>{test.measure ?? "—"}</strong><small>{test.asset_id ?? "—"}</small></td>
+                      <td>{typeof test.violations === "number" && typeof test.observations === "number" ? `${test.violations} / ${test.observations}` : "—"}</td>
+                      <td>{riskPercent(test.violation_rate)}</td>
+                      <td>{riskNumber(test.kupiec_p_value)}</td>
+                      <td>{riskNumber(test.christoffersen_independence_p_value)}</td>
+                      <td>{riskNumber(test.christoffersen_conditional_coverage_p_value)}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              ) : <p className="risk-empty-state">No VaR backtest records available for this model.</p>}
+              {result.backtest_warning && <p className="risk-warning"><strong>Interpretation note</strong>{result.backtest_warning}</p>}
+              <details className="risk-diagnostics"><summary>Additional diagnostics</summary><div><span>Asset count</span><strong>{result.asset_count ?? "—"}</strong><span>Risk points</span><strong>{result.risk_points ?? "—"}</strong><span>Required prior observations</span><strong>{result.required_prior_observations ?? "—"}</strong><span>Insufficient history</span><strong>{result.insufficient_history_by_asset == null || result.insufficient_history_by_asset === "No data" ? "None reported" : "See raw result"}</strong></div></details>
+            </article>
+          );
+        })}
+      </div>
+      <p className="risk-dashboard-footnote">P-values are diagnostic, not proof that a risk model is correct. Interpret 99% VaR tests cautiously when the expected number of exceptions is small.</p>
+    </section>
+  );
+}
+
 export function ResearchDataView({ title, data }: { title: string; data: Record<string, unknown> }) {
   if (!Object.keys(data).length) return null;
+  if (title.toLowerCase().includes("risk")) return <RiskAnalysisView data={data} />;
   return <section className="experiment-results-section experiment-research-data"><h3>{title}</h3><JsonValueView value={data as JsonValue} /></section>;
 }
 
