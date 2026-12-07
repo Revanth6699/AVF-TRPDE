@@ -389,6 +389,8 @@ def get_dataset_quality_report(dataset_name: str) -> dict:
                     status_code=413,
                     detail=f"Quality assessment is limited to {MAX_QUALITY_ASSESSMENT_ROWS:,} rows per request.",
                 )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=503,
