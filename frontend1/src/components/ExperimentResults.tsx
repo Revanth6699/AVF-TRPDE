@@ -13,11 +13,45 @@ const number = (value: unknown) => typeof value === "number" && Number.isFinite(
 const fmt = (value: number, digits = 5) => value.toFixed(digits);
 const pct = (value: number) => `${value.toFixed(1)}%`;
 
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+function readableLabel(value: string) {
+  return value.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatJsonScalar(value: string | number | boolean | null) {
+  if (value === null) return "—";
+  if (typeof value === "number") return Number.isFinite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 8 }) : "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return value;
+}
+
+function JsonValueView({ value, depth = 0 }: { value: JsonValue; depth?: number }) {
+  if (value === null || typeof value !== "object") {
+    return <span className="research-data-value">{String(formatJsonScalar(value))}</span>;
+  }
+  if (Array.isArray(value)) {
+    if (!value.length) return <span className="research-data-value">No records</span>;
+    if (value.every((item) => item === null || ["string", "number", "boolean"].includes(typeof item))) {
+      return <div className="research-data-chips">{value.slice(0, 30).map((item, index) => <span key={index}>{String(formatJsonScalar(item as string | number | boolean | null))}</span>)}{value.length > 30 && <small>+{value.length - 30} more</small>}</div>;
+    }
+    return <div className="research-data-records">{value.slice(0, 20).map((item, index) => <article className="research-data-record" key={index}><strong>Record {index + 1}</strong><JsonValueView value={item as JsonValue} depth={depth + 1} /></article>)}{value.length > 20 && <p className="experiment-section-help">Showing 20 of {value.length} records. Full data remains available in the JSON view.</p>}</div>;
+  }
+  const entries = Object.entries(value);
+  if (!entries.length) return <span className="experiment-json-value">No data</span>;
+  return <div className={depth === 0 ? "research-data-grid" : "research-data-nested"}>{entries.map(([key, item]) => <section className="research-data-field" key={key}><h4>{readableLabel(key)}</h4><JsonValueView value={item as JsonValue} depth={depth + 1} /></section>)}</div>;
+}
+
+export function ResearchDataView({ title, data }: { title: string; data: Record<string, unknown> }) {
+  if (!Object.keys(data).length) return null;
+  return <section className="experiment-results-section experiment-research-data"><h3>{title}</h3><JsonValueView value={data as JsonValue} /></section>;
+}
+
 export default function ExperimentResults({ experimentName, result }: Props) {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const evaluation = (result.evaluation ?? {}) as { assets?: Record<string, { model_metrics?: Record<string, Record<string, MetricValue>>; pairwise_diebold_mariano?: Record<string, Record<string, { p_value?: number; mean_loss_difference?: number }>>; model_confidence_set?: { included_models?: string[]; confidence_level?: number; p_value?: number } }> };
+  const evaluation = (result.evaluation ?? {}) as { assets?: Record<string, { model_metrics?: Record<string, Record<string, MetricValue>>; pairwise_diebold_mariano?: Record<string, Record<string, { p_value?: number; mean_loss_difference?: number; statistic?: number }>>; model_confidence_set?: { included_models?: string[]; eliminated_models?: string[]; confidence_level?: number; p_value?: number } }> };
   const assetEntries = Object.entries(evaluation.assets ?? {});
   const [assetId, setAssetId] = useState("");
   const selectedAsset = assetId || assetEntries[0]?.[0] || "";
@@ -140,6 +174,29 @@ export default function ExperimentResults({ experimentName, result }: Props) {
           ))}
         </div>
       </div>
+
+      {assetEvaluation?.pairwise_diebold_mariano && (
+        <div className="experiment-results-section">
+          <h3>Pairwise Diebold–Mariano tests</h3>
+          <p className="experiment-section-help">QLIKE loss comparisons across common out-of-sample observations. A p-value below 0.05 indicates evidence of a difference at the 5% level.</p>
+          <div className="table-wrap"><table className="data-table"><thead><tr><th>Model A</th><th>Model B</th><th>Mean loss difference</th><th>DM statistic</th><th>p-value</th><th>5% result</th></tr></thead><tbody>
+            {Object.entries(assetEvaluation.pairwise_diebold_mariano).flatMap(([modelA, pairs]) => Object.entries(pairs).filter(([modelB]) => modelA.localeCompare(modelB) < 0).map(([modelB, test]) => <tr key={modelA + modelB}><td>{modelA}</td><td>{modelB}</td><td>{typeof test.mean_loss_difference === "number" ? test.mean_loss_difference.toFixed(6) : "—"}</td><td>{typeof test.statistic === "number" ? test.statistic.toFixed(4) : "—"}</td><td>{typeof test.p_value === "number" ? test.p_value.toFixed(4) : "—"}</td><td>{typeof test.p_value === "number" ? test.p_value < 0.05 ? "Significant" : "Not significant" : "—"}</td></tr>))}
+          </tbody></table></div>
+        </div>
+      )}
+      {mcs && (
+        <div className="experiment-results-section">
+          <h3>Model Confidence Set</h3>
+          <div className="experiment-results-stats">
+            <div><span>Confidence level</span><strong>{((mcs.confidence_level ?? 0.9) * 100).toFixed(0)}%</strong></div>
+            <div><span>Bootstrap p-value</span><strong>{typeof mcs.p_value === "number" ? mcs.p_value.toFixed(4) : "—"}</strong></div>
+            <div><span>Included models</span><strong>{mcs.included_models?.length ?? 0}</strong></div>
+            <div><span>Eliminated models</span><strong>{(mcs.eliminated_models?.length ?? 0)}</strong></div>
+          </div>
+          <p className="experiment-section-help">Retained: {(mcs.included_models ?? []).join(", ") || "Not reported"}. Retention means the procedure did not eliminate a model; it does not prove the models are equivalent.</p>
+        </div>
+      )}
+
       <details className="experiment-results-raw"><summary>Full forecast evaluation (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(evaluation, null, 2)}</pre></details>
     </div>
   );

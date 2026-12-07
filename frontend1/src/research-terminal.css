@@ -160,3 +160,18 @@ td { font-size:11px; }
 .inline-success { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #276b4a; font-size: 13px; }
 @media (max-width: 900px) { .dataset-upload-form { grid-template-columns: 1fr 1fr; } .dataset-upload-form .dataset-file-field { grid-column: 1 / -1; } }
 @media (max-width: 560px) { .dataset-upload-heading { flex-direction: column; } .dataset-upload-form { grid-template-columns: 1fr; } .dataset-upload-form .dataset-file-field { grid-column: auto; } }
+
+
+/* Readable forecast and risk result panels */
+.research-data-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px; }
+.research-data-nested { display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;padding-top:8px; }
+.research-data-field { min-width:0;padding:12px 14px;border:1px solid var(--border);background:var(--surface); }
+.research-data-field h4 { margin:0 0 8px;color:var(--text-muted);font-size:10px;font-weight:750;letter-spacing:.06em;text-transform:uppercase; }
+.research-data-value { display:inline-block;max-width:100%;overflow-wrap:anywhere;color:var(--text-primary);font-size:13px;font-weight:650;line-height:1.5; }
+.research-data-chips { display:flex;flex-wrap:wrap;gap:7px; }
+.research-data-chips span { padding:5px 8px;border:1px solid var(--border);color:var(--text-secondary);font-size:11px; }
+.research-data-records { display:grid;gap:10px; }
+.research-data-record { min-width:0;padding:12px;border:1px solid var(--border);background:var(--bg-subtle); }
+.research-data-record>strong { display:block;margin-bottom:10px;font-size:11px; }
+.experiment-research-data { min-width:0; }
+@media(max-width:600px) { .research-data-grid,.research-data-nested { grid-template-columns:1fr; } }
