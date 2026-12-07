@@ -296,3 +296,4 @@ export interface ReportRunResponse {
   reports: ReportGenerationResult[];
   conclusion?: ResearchConclusion | null;
 }
+export interface DatasetQualityReport { dataset_name: string; status: string; row_count: number; valid_rows: number; invalid_rows: number; validity_percentage: number; duplicate_rows: number; missing_values_by_column: Record<string, number>; time_coverage: { note: string; per_asset: { asset_id: string; estimated_missing_intervals: number }[] }; suspicious_price_movements: { note: string; per_asset: { asset_id: string; flagged_returns: number; observations: number }[] }; limitations: string[]; }

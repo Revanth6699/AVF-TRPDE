@@ -1,0 +1,11 @@
+.dataset-row-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 190px; }
+.dataset-quality-panel { margin-top: 18px; padding: 18px; }
+.dataset-quality-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.dataset-quality-summary > div { display: flex; flex-direction: column; gap: 5px; padding: 14px; border: 1px solid var(--border-color, #d8dee8); border-radius: 10px; }
+.dataset-quality-summary span, .dataset-quality-summary small { color: var(--muted, #64748b); font-size: 12px; }
+.dataset-quality-summary strong { font-size: 21px; }
+.dataset-quality-panel h3 { margin: 16px 0 8px; font-size: 14px; }
+.dataset-quality-panel p, .dataset-quality-panel li { color: var(--muted, #64748b); font-size: 12px; line-height: 1.55; }
+.dataset-quality-limitations { padding-left: 18px; }
+@media (max-width: 760px) { .dataset-quality-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .dataset-quality-summary { grid-template-columns: 1fr; } .dataset-row-actions { min-width: 0; } }

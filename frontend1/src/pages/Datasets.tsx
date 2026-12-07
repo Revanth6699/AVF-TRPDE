@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import {
   getDatasets,
+  getDatasetQualityReport,
   validateDataset,
   uploadDataset,
 } from "../api/datasets";
@@ -18,6 +19,7 @@ import type {
   DatasetListItem,
 } from "../types/api";
 import "../dataset-upload-responsive.css";
+import "../dataset-quality.css";
 
 type ValidationState = {
   valid: boolean;
@@ -44,6 +46,8 @@ export default function Datasets() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [uploadMessage, setUploadMessage] = useState("");
+  const [qualityReport, setQualityReport] = useState<any>(null);
+  const [qualityLoading, setQualityLoading] = useState<string | null>(null);
 
   async function loadDatasets(showRefresh = false) {
     try {
@@ -77,6 +81,12 @@ export default function Datasets() {
 
   const registeredAssets = datasets.reduce((total, dataset) => total + dataset.asset_count, 0);
   const validatedCount = datasets.filter((dataset) => validation[datasetKey(dataset)]?.valid).length;
+
+  async function handleQualityReport(dataset: DatasetListItem) {
+    try { setQualityLoading(dataset.name); setError(""); const response = await getDatasetQualityReport(dataset.name); setQualityReport(response); }
+    catch (err) { setError(err instanceof Error ? err.message : `Unable to assess ${dataset.name}.`); }
+    finally { setQualityLoading(null); }
+  }
 
   async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -197,7 +207,7 @@ export default function Datasets() {
         ) : (
           <div className="dataset-table-wrapper">
             <table className="dataset-table">
-              <thead><tr><th>Dataset</th><th>Source</th><th>Frequency</th><th>Assets</th><th>Rows</th><th>Period</th><th>Fingerprint</th><th>Metadata check</th><th>Action</th></tr></thead>
+              <thead><tr><th>Dataset</th><th>Source</th><th>Frequency</th><th>Assets</th><th>Rows</th><th>Period</th><th>Fingerprint</th><th>Metadata check</th><th>Actions</th></tr></thead>
               <tbody>
                 {filteredDatasets.map((dataset) => {
                   const key = datasetKey(dataset);
@@ -213,7 +223,7 @@ export default function Datasets() {
                       <td><div className="date-range"><span>{formatDate(dataset.start_timestamp)}</span><span>→</span><span>{formatDate(dataset.end_timestamp)}</span></div></td>
                       <td><span className="dataset-table-fingerprint">{dataset.fingerprint || "—"}</span></td>
                       <td><StatusBadge result={result} /></td>
-                      <td><button className="table-action" type="button" onClick={() => void handleValidate(dataset)} disabled={isValidating}>{isValidating ? <><RefreshCw size={14} className="spin-icon" /> Checking</> : <><FileCheck2 size={14} /> Check metadata</>}</button></td>
+                      <td><div className="dataset-row-actions"><button className="table-action" type="button" onClick={() => void handleValidate(dataset)} disabled={isValidating}>{isValidating ? <><RefreshCw size={14} className="spin-icon" /> Checking</> : <><FileCheck2 size={14} /> Check metadata</>}</button><button className="table-action" type="button" onClick={() => void handleQualityReport(dataset)} disabled={qualityLoading === dataset.name}>{qualityLoading === dataset.name ? "Assessing…" : "Quality report"}</button></div></td>
                     </tr>
                   );
                 })}
@@ -222,8 +232,7 @@ export default function Datasets() {
           </div>
         )}
       </section>
-
-
+      {qualityReport && <section className="surface dataset-quality-panel"><div className="dataset-toolbar"><div><strong>Data quality — {qualityReport.dataset_name}</strong><p>Assessment of stored OHLCV rows. No rows were changed.</p></div><button className="secondary-button" type="button" onClick={() => setQualityReport(null)}>Close</button></div><div className="dataset-quality-summary"><div><span>Row validity</span><strong>{Number(qualityReport.validity_percentage).toFixed(2)}%</strong><small>{qualityReport.valid_rows} / {qualityReport.row_count} rows</small></div><div><span>Invalid rows</span><strong>{qualityReport.invalid_rows}</strong></div><div><span>Duplicate rows</span><strong>{qualityReport.duplicate_rows}</strong></div><div><span>Assessment</span><strong>{String(qualityReport.status).toUpperCase()}</strong></div></div><h3>Missing values by column</h3>{Object.entries(qualityReport.missing_values_by_column || {}).map(([key,value]) => <p key={key}>{key}: {String(value)}</p>)}<h3>Time gaps</h3><p>{qualityReport.time_coverage?.note}</p>{(qualityReport.time_coverage?.per_asset || []).map((item:any) => <p key={item.asset_id}>{item.asset_id}: {item.estimated_missing_intervals} estimated missing intervals</p>)}<h3>Suspicious price movements</h3><p>{qualityReport.suspicious_price_movements?.note}</p>{(qualityReport.suspicious_price_movements?.per_asset || []).map((item:any) => <p key={item.asset_id}>{item.asset_id}: {item.flagged_returns} flagged returns from {item.observations} observations</p>)}<ul>{(qualityReport.limitations || []).map((item:string) => <li key={item}>{item}</li>)}</ul></section>}
     </section>
   );
 }

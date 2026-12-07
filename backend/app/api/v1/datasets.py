@@ -10,9 +10,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
 
 from backend.app.data.binance_vision import BinanceVisionAdapterError, parse_binance_vision_klines
+from backend.app.data.quality import build_dataset_quality_report
 from backend.app.schemas.dataset import (
     DatasetListItem,
     DatasetListResponse,
@@ -28,6 +30,8 @@ from backend.app.storage import (
 
 
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_DATASET_UPLOAD_MB", "25")) * 1024 * 1024
+MAX_QUALITY_ASSESSMENT_ROWS = 500_000
+MAX_QUALITY_ASSESSMENT_BYTES = 50 * 1024 * 1024
 DATASET_UPLOAD_TOKEN = os.getenv("DATASET_UPLOAD_TOKEN", "").strip()
 UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "uploads"
 RAW_UPLOAD_DIR = Path(__file__).resolve().parents[4] / "data" / "raw"
@@ -346,6 +350,61 @@ def validate_dataset(
         errors=errors,
         warnings=warnings,
     )
+
+
+@router.get(
+    "/{dataset_name}/quality",
+)
+def get_dataset_quality_report(dataset_name: str) -> dict:
+    """Analyze the persisted canonical OHLCV file; never mutate stored data."""
+    record = storage.get_dataset(dataset_name)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_name}' was not found.")
+
+    fingerprint = str(record.get("fingerprint", ""))
+    suffix = ".parquet" if str(record.get("source", "")).lower() == "parquet" else ".csv"
+    try:
+        materialize = getattr(storage, "materialize_dataset_file", None)
+        path = materialize(fingerprint, suffix) if callable(materialize) else UPLOAD_DIR / f"{fingerprint}{suffix}"
+        path = Path(path)
+        if not path.is_file():
+            raise FileNotFoundError("Persisted dataset file is unavailable.")
+        if path.stat().st_size > MAX_QUALITY_ASSESSMENT_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Dataset is too large for on-demand quality assessment on this service tier.",
+            )
+        if suffix == ".parquet":
+            parquet_rows = pq.ParquetFile(path).metadata.num_rows
+            if parquet_rows > MAX_QUALITY_ASSESSMENT_ROWS:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Quality assessment is limited to {MAX_QUALITY_ASSESSMENT_ROWS:,} rows per request.",
+                )
+            dataframe = pd.read_parquet(path)
+        else:
+            dataframe = pd.read_csv(path, nrows=MAX_QUALITY_ASSESSMENT_ROWS + 1)
+            if len(dataframe) > MAX_QUALITY_ASSESSMENT_ROWS:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Quality assessment is limited to {MAX_QUALITY_ASSESSMENT_ROWS:,} rows per request.",
+                )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unable to load the persisted dataset for quality assessment: {exc}",
+        ) from exc
+
+    report = build_dataset_quality_report(dataframe, str(record.get("frequency", "unknown")))
+    report.update({
+        "dataset_name": record["name"],
+        "fingerprint": fingerprint,
+        "source": record.get("source"),
+        "assessed_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return report
 
 
 @router.get(

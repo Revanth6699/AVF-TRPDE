@@ -4,6 +4,7 @@ import type {
   DatasetRequest,
   DatasetResponse,
   DatasetValidationResponse,
+  DatasetQualityReport,
 } from "../types/api";
 
 export async function createDataset(
@@ -61,5 +62,10 @@ export async function uploadDataset(
     form,
     { headers: { "Content-Type": "multipart/form-data", "X-Dataset-Upload-Token": uploadToken } },
   );
+  return response.data;
+}
+
+export async function getDatasetQualityReport(name: string): Promise<DatasetQualityReport> {
+  const response = await apiClient.get<DatasetQualityReport>("/datasets/" + encodeURIComponent(name) + "/quality");
   return response.data;
 }
