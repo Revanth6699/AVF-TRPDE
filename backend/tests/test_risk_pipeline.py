@@ -185,3 +185,33 @@ def test_fhs_handles_larger_history_without_rebuilding_history_frames() -> None:
     assert len(points) == 70
     assert points[0]["history_count"] == 250
     assert points[-1]["history_count"] == 319
+
+
+def test_fhs_reports_consecutive_daily_history_span() -> None:
+    frame = _predictions(rows=106)
+    frame["target_timestamp"] = pd.date_range("2024-01-01", periods=106, freq="D")
+    points = calculate_fhs_risk_points(
+        frame, assets=["AAA"], start_timestamp=frame["target_timestamp"].min(),
+        end_timestamp=frame["target_timestamp"].max(), min_observations=100,
+        n_simulations=1_000, random_state=7,
+    )
+    first = points[0]
+    assert first["history_count"] == 100
+    assert first["history_sampling_mode"] == "consecutive_daily"
+    assert first["history_median_gap_hours"] == pytest.approx(24.0)
+    assert first["history_span_days"] == pytest.approx(99.0)
+
+
+def test_fhs_identifies_sparse_sampled_history() -> None:
+    frame = _predictions(rows=106)
+    frame["target_timestamp"] = pd.date_range("2024-01-01", periods=106, freq="5D")
+    points = calculate_fhs_risk_points(
+        frame, assets=["AAA"], start_timestamp=frame["target_timestamp"].min(),
+        end_timestamp=frame["target_timestamp"].max(), min_observations=100,
+        n_simulations=1_000, random_state=7,
+    )
+    first = points[0]
+    assert first["history_count"] == 100
+    assert first["history_sampling_mode"] == "sampled_or_irregular"
+    assert first["history_median_gap_hours"] == pytest.approx(120.0)
+    assert first["history_span_days"] == pytest.approx(495.0)
