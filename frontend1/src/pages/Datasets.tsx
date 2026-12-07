@@ -19,6 +19,7 @@ import type {
   DatasetListItem,
 } from "../types/api";
 import "../dataset-upload-responsive.css";
+import "../dataset-quality.css";
 
 type ValidationState = {
   valid: boolean;
