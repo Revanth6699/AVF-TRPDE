@@ -175,3 +175,105 @@ td { font-size:11px; }
 .research-data-record>strong { display:block;margin-bottom:10px;font-size:11px; }
 .experiment-research-data { min-width:0; }
 @media(max-width:600px) { .research-data-grid,.research-data-nested { grid-template-columns:1fr; } }
+
+
+/* Risk analysis — compact, scannable hierarchy */
+.experiment-research-data {
+  margin-top: 22px;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.experiment-research-data > h3 {
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+.experiment-research-data > .research-data-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 22px;
+  align-items: start;
+}
+.experiment-research-data .research-data-field {
+  min-width: 0;
+  padding: 13px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+.experiment-research-data .research-data-field h4 {
+  margin: 0 0 7px;
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .075em;
+}
+.experiment-research-data .research-data-value {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.experiment-research-data .research-data-nested {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  padding-top: 4px;
+}
+.experiment-research-data .research-data-nested .research-data-field {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.experiment-research-data .research-data-chips {
+  gap: 5px;
+}
+.experiment-research-data .research-data-chips span {
+  padding: 4px 7px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.experiment-research-data .research-data-records {
+  gap: 7px;
+}
+.experiment-research-data .research-data-record {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  background: var(--bg-elevated);
+}
+.experiment-research-data .research-data-record > strong {
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.experiment-research-data .research-data-record .research-data-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+}
+.experiment-research-data .research-data-record .research-data-field {
+  padding: 8px 0;
+}
+@media (max-width: 900px) {
+  .experiment-research-data > .research-data-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .experiment-research-data {
+    padding: 15px 13px;
+  }
+  .experiment-research-data > .research-data-grid,
+  .experiment-research-data .research-data-nested,
+  .experiment-research-data .research-data-record .research-data-grid {
+    grid-template-columns: 1fr;
+  }
+}
