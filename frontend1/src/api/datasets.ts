@@ -3,7 +3,8 @@ import type {
   DatasetListResponse,
   DatasetRequest,
   DatasetResponse,
-  DatasetValidationResponse,\n  DatasetQualityReport,
+  DatasetValidationResponse,
+  DatasetQualityReport,
 } from "../types/api";
 
 export async function createDataset(
