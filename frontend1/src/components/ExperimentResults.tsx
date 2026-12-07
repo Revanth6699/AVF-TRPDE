@@ -51,7 +51,7 @@ export default function ExperimentResults({ experimentName, result }: Props) {
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const evaluation = (result.evaluation ?? {}) as { assets?: Record<string, { model_metrics?: Record<string, Record<string, MetricValue>>; pairwise_diebold_mariano?: Record<string, Record<string, { p_value?: number; mean_loss_difference?: number }>>; model_confidence_set?: { included_models?: string[]; confidence_level?: number; p_value?: number } }> };
+  const evaluation = (result.evaluation ?? {}) as { assets?: Record<string, { model_metrics?: Record<string, Record<string, MetricValue>>; pairwise_diebold_mariano?: Record<string, Record<string, { p_value?: number; mean_loss_difference?: number; statistic?: number }>>; model_confidence_set?: { included_models?: string[]; eliminated_models?: string[]; confidence_level?: number; p_value?: number } }> };
   const assetEntries = Object.entries(evaluation.assets ?? {});
   const [assetId, setAssetId] = useState("");
   const selectedAsset = assetId || assetEntries[0]?.[0] || "";
