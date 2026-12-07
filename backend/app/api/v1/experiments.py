@@ -1186,7 +1186,7 @@ def _execute_research(
                 "backtest_warning": (
                     (
                         "Risk residuals use consecutive daily out-of-sample origins."
-                        if risk_history_mode == "consecutive_daily"
+                        if evaluation_design["origin_cadence"] == "consecutive_daily"
                         else "Risk residuals use sampled or irregular out-of-sample origins; "
                              "the configured observation lookback therefore spans more calendar time "
                              "than the same number of consecutive daily observations."
