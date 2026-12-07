@@ -75,9 +75,17 @@ const riskPercent = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(2)}%` : "—";
 
 function RiskAnalysisView({ data }: { data: Record<string, unknown> }) {
-  const models = Object.entries(data).filter((entry): entry is [string, RiskModelResult] =>
+  // The API stores model-level results under risk_analysis.models and keeps
+  // an overall status beside it. Read that envelope before iterating models.
+  // Retain the direct-object fallback for older saved artifacts.
+  const modelPayload =
+    data.models && typeof data.models === "object" && !Array.isArray(data.models)
+      ? data.models as Record<string, unknown>
+      : data;
+  const models = Object.entries(modelPayload).filter((entry): entry is [string, RiskModelResult] =>
     Boolean(entry[1]) && typeof entry[1] === "object" && !Array.isArray(entry[1])
   );
+  const overallStatus = typeof data.status === "string" ? data.status : undefined;
   if (!models.length) return <section className="experiment-results-section experiment-research-data"><h3>Risk analysis</h3><p className="experiment-section-help">No structured risk results were returned.</p></section>;
 
   const totalAssets = Math.max(0, ...models.map(([, item]) => Number(item.asset_count) || 0));
@@ -88,7 +96,7 @@ function RiskAnalysisView({ data }: { data: Record<string, unknown> }) {
     <section className="experiment-results-section risk-dashboard">
       <div className="risk-dashboard-heading">
         <div><span className="page-eyebrow">TAIL RISK · OUT-OF-SAMPLE</span><h3>Risk analysis</h3><p>VaR and expected shortfall estimates with exception-frequency and coverage diagnostics.</p></div>
-        <span className="risk-model-count">{models.length} models evaluated</span>
+        <span className="risk-model-count">{models.length} models evaluated{overallStatus ? ` · ${readableLabel(overallStatus)}` : ""}</span>
       </div>
       <div className="risk-overview-strip">
         <div><span>Assets</span><strong>{totalAssets || "—"}</strong></div>
