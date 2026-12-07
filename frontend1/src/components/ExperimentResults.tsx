@@ -67,6 +67,13 @@ type RiskModelResult = {
   backtest_warning?: string;
   required_prior_observations?: number;
   insufficient_history_by_asset?: unknown;
+  risk_history?: {
+    sampling_modes?: string[];
+    median_sampling_interval_hours?: number | null;
+    minimum_history_span_days?: number;
+    maximum_history_span_days?: number;
+    requested_mode?: string;
+  };
 };
 
 const riskNumber = (value: unknown, digits = 4) =>
@@ -134,7 +141,7 @@ function RiskAnalysisView({ data }: { data: Record<string, unknown> }) {
                 </div>
               ) : <p className="risk-empty-state">No VaR backtest records available for this model.</p>}
               {result.backtest_warning && <p className="risk-warning"><strong>Interpretation note</strong>{result.backtest_warning}</p>}
-              <details className="risk-diagnostics"><summary>Additional diagnostics</summary><div><span>Asset count</span><strong>{result.asset_count ?? "—"}</strong><span>Risk points</span><strong>{result.risk_points ?? "—"}</strong><span>Required prior observations</span><strong>{result.required_prior_observations ?? "—"}</strong><span>Insufficient history</span><strong>{result.insufficient_history_by_asset == null || result.insufficient_history_by_asset === "No data" ? "None reported" : "See raw result"}</strong></div></details>
+              <details className="risk-diagnostics"><summary>Additional diagnostics</summary><div><span>Asset count</span><strong>{result.asset_count ?? "—"}</strong><span>Risk points</span><strong>{result.risk_points ?? "—"}</strong><span>Required prior observations</span><strong>{result.required_prior_observations ?? "—"}</strong><span>History sampling</span><strong>{result.risk_history?.sampling_modes?.join(", ") ?? "Not reported"}</strong><span>Median history interval</span><strong>{typeof result.risk_history?.median_sampling_interval_hours === "number" ? result.risk_history.median_sampling_interval_hours.toFixed(1) + " hours" : "—"}</strong><span>History span</span><strong>{typeof result.risk_history?.minimum_history_span_days === "number" && typeof result.risk_history?.maximum_history_span_days === "number" ? result.risk_history.minimum_history_span_days.toFixed(1) + "–" + result.risk_history.maximum_history_span_days.toFixed(1) + " days" : "—"}</strong><span>Requested history mode</span><strong>{readableLabel(result.risk_history?.requested_mode ?? "unknown")}</strong><span>Insufficient history</span><strong>{result.insufficient_history_by_asset == null || result.insufficient_history_by_asset === "No data" ? "None reported" : "See raw result"}</strong></div></details>
             </article>
           );
         })}
