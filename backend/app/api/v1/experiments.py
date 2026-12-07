@@ -648,6 +648,8 @@ def _execute_research(
     if cancel_check():
         raise ExperimentCancelled("Experiment stopped by user.")
 
+    import pandas as pd
+
     parameters = dict(
         experiment.parameters or {}
     )
