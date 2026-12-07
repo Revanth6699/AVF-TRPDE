@@ -965,6 +965,7 @@ export default function Experiments() {
                         }
                       }}
                     />
+                    <small>Use step_size: 1 for consecutive daily forecast origins. To require consecutive daily FHS history, also set risk_history_mode: "consecutive_daily". This can increase runtime substantially; the default 1,000-fold budget remains unchanged when step_size is omitted.</small>
                   </label>
 
                   <label className="experiment-form-field">

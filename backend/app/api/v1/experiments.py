@@ -648,6 +648,8 @@ def _execute_research(
     if cancel_check():
         raise ExperimentCancelled("Experiment stopped by user.")
 
+    import pandas as pd
+
     parameters = dict(
         experiment.parameters or {}
     )
@@ -695,6 +697,29 @@ def _execute_research(
         parameters,
         observation_count=int(research_dataframe["timestamp"].nunique()),
     )
+    risk_history_mode = str(parameters.get("risk_history_mode", "sampled")).strip().lower()
+    if risk_history_mode not in {"sampled", "consecutive_daily"}:
+        raise ValueError("risk_history_mode must be 'sampled' or 'consecutive_daily'.")
+    if risk_history_mode == "consecutive_daily" and runner.splitter.step_size != 1:
+        raise ValueError(
+            "consecutive_daily risk history requires step_size=1. "
+            "Set parameters.step_size to 1 and ensure the worker budget can complete the full daily evaluation."
+        )
+    if risk_history_mode == "consecutive_daily" and runner.splitter.test_size != 1:
+        raise ValueError("consecutive_daily risk history requires test_size=1.")
+    if risk_history_mode == "consecutive_daily":
+        for asset_id, asset_rows in research_dataframe.groupby("asset_id", sort=True):
+            daily_timestamps = pd.to_datetime(
+                asset_rows["timestamp"], errors="coerce"
+            ).sort_values().drop_duplicates()
+            gaps_hours = daily_timestamps.diff().dropna().dt.total_seconds().div(3600)
+            if not gaps_hours.empty and not gaps_hours.map(
+                lambda gap: abs(float(gap) - 24.0) <= 6.0
+            ).all():
+                raise ValueError(
+                    "consecutive_daily risk history requires complete 24-hour research observations; "
+                    f"asset '{asset_id}' contains missing or irregular daily timestamps."
+                )
 
     model_parameters = _build_model_parameters(
         parameters
@@ -956,6 +981,43 @@ def _execute_research(
             "Forecast output could not be aligned to the next-day return calendar."
         )
 
+    # Record the actual out-of-sample origin cadence. The registered source
+    # frequency may be intraday even when research preparation aggregates it
+    # to daily rows, so this must be derived from saved forecast timestamps.
+    cadence_gaps_hours: list[float] = []
+    for _, asset_predictions in combined_predictions.groupby("asset_id", sort=True):
+        ordered_targets = pd.to_datetime(
+            asset_predictions["target_timestamp"], errors="coerce"
+        ).sort_values().drop_duplicates()
+        if len(ordered_targets) > 1:
+            cadence_gaps_hours.extend(
+                ordered_targets.diff().dropna().dt.total_seconds().div(3600).tolist()
+            )
+    median_origin_interval_hours = (
+        float(pd.Series(cadence_gaps_hours).median()) if cadence_gaps_hours else None
+    )
+    max_origin_interval_hours = (
+        float(max(cadence_gaps_hours)) if cadence_gaps_hours else None
+    )
+    evaluation_design = {
+        "source_frequency": str(dataset.get("frequency", "unknown")),
+        "research_frequency": "daily",
+        "forecast_horizon": "next_available_day",
+        "train_size": runner.splitter.train_size,
+        "test_size": runner.splitter.test_size,
+        "step_size": runner.splitter.step_size,
+        "fold_count": len(tuple(runner.splitter.split(research_dataframe))),
+        "prediction_origins": int(combined_predictions.groupby(["asset_id", "target_timestamp"]).ngroups),
+        "median_origin_interval_hours": median_origin_interval_hours,
+        "max_origin_interval_hours": max_origin_interval_hours,
+        "origin_cadence": (
+            "consecutive_daily"
+            if cadence_gaps_hours and all(abs(gap - 24.0) <= 6.0 for gap in cadence_gaps_hours)
+            else "sampled_or_irregular"
+        ),
+        "risk_history_mode_requested": risk_history_mode,
+    }
+
     logger.info("Research job %s: evaluating %s combined forecasts", experiment.name, len(combined_predictions))
     storage.update_experiment_execution(
         experiment.name, "running",
@@ -1104,6 +1166,20 @@ def _execute_research(
                     })
             model_status = "partial" if insufficient_assets else "completed"
             model_risk_statuses.append(model_status)
+            risk_history_spans = [
+                float(point["history_span_days"])
+                for point in risk_points
+                if point.get("history_span_days") is not None
+            ]
+            risk_history_gaps = [
+                float(point["history_median_gap_hours"])
+                for point in risk_points
+                if point.get("history_median_gap_hours") is not None
+            ]
+            risk_history_modes = sorted({
+                str(point.get("history_sampling_mode", "unknown"))
+                for point in risk_points
+            })
             risk_analysis["models"][str(model)] = {
                 "status": model_status,
                 "risk_points": len(risk_points),
@@ -1114,9 +1190,29 @@ def _execute_research(
                 "insufficient_history_by_asset": insufficient_assets,
                 "required_prior_observations": min_risk_observations,
                 "backtests": model_backtests,
+                "risk_history": {
+                    "sampling_modes": risk_history_modes,
+                    "median_sampling_interval_hours": (
+                        float(pd.Series(risk_history_gaps).median())
+                        if risk_history_gaps else None
+                    ),
+                    "minimum_history_span_days": (
+                        min(risk_history_spans) if risk_history_spans else None
+                    ),
+                    "maximum_history_span_days": (
+                        max(risk_history_spans) if risk_history_spans else None
+                    ),
+                    "requested_mode": risk_history_mode,
+                },
                 "backtest_warning": (
-                    "Backtest sample is limited to sampled out-of-sample walk-forward origins; "
-                    "interpret 99% VaR tests cautiously when expected exceptions are low."
+                    (
+                        "Risk residuals use consecutive daily out-of-sample origins."
+                        if evaluation_design["origin_cadence"] == "consecutive_daily"
+                        else "Risk residuals use sampled or irregular out-of-sample origins; "
+                             "the configured observation lookback therefore spans more calendar time "
+                             "than the same number of consecutive daily observations."
+                    )
+                    + " Interpret 99% VaR tests cautiously when expected exceptions are low."
                 ),
             }
 
@@ -1140,6 +1236,7 @@ def _execute_research(
         ),
         "risk_measures_requested": list(experiment.risk_measures),
         "risk_analysis": risk_analysis,
+        "evaluation_design": evaluation_design,
         "data_lineage": data_lineage,
         "ablations_requested": (
             list(ablation_names)
@@ -1189,6 +1286,7 @@ def _execute_research(
         ),
         "risk_measures_requested": list(experiment.risk_measures),
         "risk_analysis": risk_analysis,
+        "evaluation_design": evaluation_design,
         "ablations_executed": (
             list(ablation_names)
             if requested_ablations is not None

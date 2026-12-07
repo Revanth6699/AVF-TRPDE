@@ -67,6 +67,13 @@ type RiskModelResult = {
   backtest_warning?: string;
   required_prior_observations?: number;
   insufficient_history_by_asset?: unknown;
+  risk_history?: {
+    sampling_modes?: string[];
+    median_sampling_interval_hours?: number | null;
+    minimum_history_span_days?: number;
+    maximum_history_span_days?: number;
+    requested_mode?: string;
+  };
 };
 
 const riskNumber = (value: unknown, digits = 4) =>
@@ -134,7 +141,7 @@ function RiskAnalysisView({ data }: { data: Record<string, unknown> }) {
                 </div>
               ) : <p className="risk-empty-state">No VaR backtest records available for this model.</p>}
               {result.backtest_warning && <p className="risk-warning"><strong>Interpretation note</strong>{result.backtest_warning}</p>}
-              <details className="risk-diagnostics"><summary>Additional diagnostics</summary><div><span>Asset count</span><strong>{result.asset_count ?? "—"}</strong><span>Risk points</span><strong>{result.risk_points ?? "—"}</strong><span>Required prior observations</span><strong>{result.required_prior_observations ?? "—"}</strong><span>Insufficient history</span><strong>{result.insufficient_history_by_asset == null || result.insufficient_history_by_asset === "No data" ? "None reported" : "See raw result"}</strong></div></details>
+              <details className="risk-diagnostics"><summary>Additional diagnostics</summary><div><span>Asset count</span><strong>{result.asset_count ?? "—"}</strong><span>Risk points</span><strong>{result.risk_points ?? "—"}</strong><span>Required prior observations</span><strong>{result.required_prior_observations ?? "—"}</strong><span>History sampling</span><strong>{result.risk_history?.sampling_modes?.join(", ") ?? "Not reported"}</strong><span>Median history interval</span><strong>{typeof result.risk_history?.median_sampling_interval_hours === "number" ? result.risk_history.median_sampling_interval_hours.toFixed(1) + " hours" : "—"}</strong><span>History span</span><strong>{typeof result.risk_history?.minimum_history_span_days === "number" && typeof result.risk_history?.maximum_history_span_days === "number" ? result.risk_history.minimum_history_span_days.toFixed(1) + "–" + result.risk_history.maximum_history_span_days.toFixed(1) + " days" : "—"}</strong><span>Requested history mode</span><strong>{readableLabel(result.risk_history?.requested_mode ?? "unknown")}</strong><span>Insufficient history</span><strong>{result.insufficient_history_by_asset == null || result.insufficient_history_by_asset === "No data" ? "None reported" : "See raw result"}</strong></div></details>
             </article>
           );
         })}
@@ -215,6 +222,38 @@ export default function ExperimentResults({ experimentName, result }: Props) {
     return next;
   });
 
+  const modelNamesKey = modelNames.join("|");
+  const forecastDiagnostics = useMemo(() => {
+    const rows = predictions.filter((row) => row.asset_id === selectedAsset);
+    return modelNames.map((model) => {
+      const modelRows = rows.filter((row) => row.model === model).map((row) => ({
+        timestamp: row.timestamp,
+        actual: row.actual_volatility,
+        predicted: row.prediction,
+        absoluteError: Math.abs(row.actual_volatility - row.prediction),
+        squaredError: (row.actual_volatility - row.prediction) ** 2,
+      }));
+      const errors = modelRows.map((row) => row.absoluteError).sort((a, b) => a - b);
+      const squaredTotal = modelRows.reduce((sum, row) => sum + row.squaredError, 0);
+      const largest = [...modelRows].sort((a, b) => b.squaredError - a.squaredError).slice(0, 10);
+      const quantile = (q: number) => errors.length ? errors[Math.min(errors.length - 1, Math.ceil(q * errors.length) - 1)] : null;
+      return {
+        model,
+        count: modelRows.length,
+        medianAbsoluteError: quantile(0.5),
+        p95AbsoluteError: quantile(0.95),
+        p99AbsoluteError: quantile(0.99),
+        maximumAbsoluteError: errors.length ? errors[errors.length - 1] : null,
+        top10SquaredErrorShare: squaredTotal > 0 ? largest.reduce((sum, row) => sum + row.squaredError, 0) / squaredTotal * 100 : 0,
+        overpredictTwoX: modelRows.filter((row) => row.actual > 0 && row.predicted > 2 * row.actual).length,
+        underpredictTwoX: modelRows.filter((row) => row.predicted > 0 && row.actual > 2 * row.predicted).length,
+        largest,
+      };
+    }).filter((item) => item.count > 0);
+  }, [predictions, selectedAsset, modelNamesKey]);
+
+  const evaluationDesign = (result.evaluation_design ?? {}) as Record<string, unknown>;
+
   return (
     <div className="experiment-analytics">
       <div className="experiment-interpretation">
@@ -236,6 +275,21 @@ export default function ExperimentResults({ experimentName, result }: Props) {
         ) : <p>Evaluation metrics are not present in the saved evaluation data for this experiment. No model ranking is inferred.</p>}
         <p className="experiment-interpretation-caveat">Interpretation is limited to this dataset, asset, forecast horizon and walk-forward evaluation window. It is not evidence of future trading profitability.</p>
       </div>
+
+      {Object.keys(evaluationDesign).length > 0 && (
+        <div className="experiment-results-section">
+          <h3>Evaluation design and sampling</h3>
+          <div className="experiment-results-stats">
+            <div><span>Source frequency</span><strong>{String(evaluationDesign.source_frequency ?? "—")}</strong></div>
+            <div><span>Research frequency</span><strong>{String(evaluationDesign.research_frequency ?? "—")}</strong></div>
+            <div><span>Forecast horizon</span><strong>{String(evaluationDesign.forecast_horizon ?? "—")}</strong></div>
+            <div><span>Evaluation step</span><strong>{String(evaluationDesign.step_size ?? "—")} research rows</strong></div>
+            <div><span>Median origin interval</span><strong>{typeof evaluationDesign.median_origin_interval_hours === "number" ? String(evaluationDesign.median_origin_interval_hours.toFixed(1)) + " hours" : "—"}</strong></div>
+            <div><span>Origin cadence</span><strong>{String(evaluationDesign.origin_cadence ?? "Not reported")}</strong></div>
+          </div>
+          <p className="experiment-section-help">The source-data interval is not necessarily the model evaluation interval. Metrics and risk tests apply only to the saved out-of-sample forecast origins.</p>
+        </div>
+      )}
 
       <div className="experiment-results-section">
         <div className="experiment-results-title-row">
@@ -263,6 +317,21 @@ export default function ExperimentResults({ experimentName, result }: Props) {
         <h3>Forecast error through time</h3>
         <p className="experiment-section-help">Realized volatility minus forecast volatility. Values above zero indicate under-forecasting; below zero indicate over-forecasting.</p>
         {errorData.length ? <div className="experiment-chart-container"><ResponsiveContainer width="100%" height="100%"><LineChart data={errorData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="timestamp" tick={{ fontSize: 10 }} minTickGap={28} /><YAxis tick={{ fontSize: 10 }} /><Tooltip /><Legend />{modelNames.map((model, index) => <Line key={model} type="monotone" dataKey={model} stroke={["#2563eb", "#d97706", "#059669", "#9333ea"][index % 4]} dot={false} />)}</LineChart></ResponsiveContainer></div> : <p className="experiment-chart-message">Prediction observations are required to calculate forecast errors.</p>}
+      </div>
+
+      <div className="experiment-results-section">
+        <h3>Forecast error diagnostics</h3>
+        <p className="experiment-section-help">Diagnostics are calculated from saved out-of-sample predictions for the selected asset. No observations are removed, winsorized, or clipped. The top-10 share measures how concentrated each model's squared error is in its ten largest errors.</p>
+        {forecastDiagnostics.length ? (
+          <>
+            <div className="table-wrap"><table className="data-table"><thead><tr><th>Model</th><th>Rows</th><th>Median |error|</th><th>95th pct.</th><th>99th pct.</th><th>Maximum</th><th>Top-10 SSE share</th><th>Over 2×</th><th>Under 2×</th></tr></thead><tbody>
+              {forecastDiagnostics.map((item) => <tr key={item.model}><td>{item.model}</td><td>{item.count}</td><td>{item.medianAbsoluteError === null ? "—" : fmt(item.medianAbsoluteError, 6)}</td><td>{item.p95AbsoluteError === null ? "—" : fmt(item.p95AbsoluteError, 6)}</td><td>{item.p99AbsoluteError === null ? "—" : fmt(item.p99AbsoluteError, 6)}</td><td>{item.maximumAbsoluteError === null ? "—" : fmt(item.maximumAbsoluteError, 6)}</td><td>{pct(item.top10SquaredErrorShare)}</td><td>{item.overpredictTwoX}</td><td>{item.underpredictTwoX}</td></tr>)}
+            </tbody></table></div>
+            <details className="experiment-results-raw"><summary>Largest forecast errors (top 10 per model)</summary>
+              {forecastDiagnostics.map((item) => <div key={item.model} className="experiment-results-section"><h4>{item.model}</h4><div className="table-wrap"><table className="data-table"><thead><tr><th>Target date</th><th>Actual volatility</th><th>Forecast</th><th>Absolute error</th></tr></thead><tbody>{item.largest.map((row) => <tr key={item.model + "-" + row.timestamp}><td>{row.timestamp}</td><td>{fmt(row.actual, 6)}</td><td>{fmt(row.predicted, 6)}</td><td>{fmt(row.absoluteError, 6)}</td></tr>)}</tbody></table></div></div>)}
+            </details>
+          </>
+        ) : <p className="experiment-chart-message">Saved prediction rows are required for error diagnostics.</p>}
       </div>
 
       <div className="experiment-results-section">

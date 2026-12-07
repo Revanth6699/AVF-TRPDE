@@ -32,6 +32,12 @@ class RiskPoint(BaseModel):
     actual_return: float
     forecast_volatility: float = Field(gt=0.0)
     history_count: int = Field(ge=0)
+    history_start_timestamp: datetime | None = None
+    history_end_timestamp: datetime | None = None
+    history_span_days: float | None = Field(default=None, ge=0.0)
+    history_median_gap_hours: float | None = Field(default=None, ge=0.0)
+    history_max_gap_hours: float | None = Field(default=None, ge=0.0)
+    history_sampling_mode: str | None = None
 
 
 class RiskResponse(BaseModel):
