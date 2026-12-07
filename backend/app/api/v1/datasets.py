@@ -13,6 +13,7 @@ import pandas as pd
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
 
 from backend.app.data.binance_vision import BinanceVisionAdapterError, parse_binance_vision_klines
+from backend.app.data.quality import build_dataset_quality_report
 from backend.app.schemas.dataset import (
     DatasetListItem,
     DatasetListResponse,
@@ -346,6 +347,39 @@ def validate_dataset(
         errors=errors,
         warnings=warnings,
     )
+
+
+@router.get(
+    "/{dataset_name}/quality",
+)
+def get_dataset_quality_report(dataset_name: str) -> dict:
+    """Analyze the persisted canonical OHLCV file; never mutate stored data."""
+    record = storage.get_dataset(dataset_name)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_name}' was not found.")
+
+    fingerprint = str(record.get("fingerprint", ""))
+    suffix = ".parquet" if str(record.get("source", "")).lower() == "parquet" else ".csv"
+    try:
+        materialize = getattr(storage, "materialize_dataset_file", None)
+        path = materialize(fingerprint, suffix) if callable(materialize) else UPLOAD_DIR / f"{fingerprint}{suffix}"
+        if not Path(path).is_file():
+            raise FileNotFoundError("Persisted dataset file is unavailable.")
+        dataframe = pd.read_parquet(path) if suffix == ".parquet" else pd.read_csv(path)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unable to load the persisted dataset for quality assessment: {exc}",
+        ) from exc
+
+    report = build_dataset_quality_report(dataframe, str(record.get("frequency", "unknown")))
+    report.update({
+        "dataset_name": record["name"],
+        "fingerprint": fingerprint,
+        "source": record.get("source"),
+        "assessed_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return report
 
 
 @router.get(
