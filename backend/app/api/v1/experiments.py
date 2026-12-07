@@ -1166,6 +1166,20 @@ def _execute_research(
                     })
             model_status = "partial" if insufficient_assets else "completed"
             model_risk_statuses.append(model_status)
+            risk_history_spans = [
+                float(point["history_span_days"])
+                for point in risk_points
+                if point.get("history_span_days") is not None
+            ]
+            risk_history_gaps = [
+                float(point["history_median_gap_hours"])
+                for point in risk_points
+                if point.get("history_median_gap_hours") is not None
+            ]
+            risk_history_modes = sorted({
+                str(point.get("history_sampling_mode", "unknown"))
+                for point in risk_points
+            })
             risk_analysis["models"][str(model)] = {
                 "status": model_status,
                 "risk_points": len(risk_points),
@@ -1177,24 +1191,16 @@ def _execute_research(
                 "required_prior_observations": min_risk_observations,
                 "backtests": model_backtests,
                 "risk_history": {
-                    "sampling_modes": sorted({
-                        str(point.get("history_sampling_mode", "unknown"))
-                        for point in risk_points
-                    }),
+                    "sampling_modes": risk_history_modes,
                     "median_sampling_interval_hours": (
-                        float(pd.Series([
-                            point["history_median_gap_hours"]
-                            for point in risk_points
-                            if point.get("history_median_gap_hours") is not None
-                        ]).median())
-                        if any(point.get("history_median_gap_hours") is not None for point in risk_points)
-                        else None
+                        float(pd.Series(risk_history_gaps).median())
+                        if risk_history_gaps else None
                     ),
-                    "minimum_history_span_days": min(
-                        float(point["history_span_days"]) for point in risk_points
+                    "minimum_history_span_days": (
+                        min(risk_history_spans) if risk_history_spans else None
                     ),
-                    "maximum_history_span_days": max(
-                        float(point["history_span_days"]) for point in risk_points
+                    "maximum_history_span_days": (
+                        max(risk_history_spans) if risk_history_spans else None
                     ),
                     "requested_mode": risk_history_mode,
                 },
