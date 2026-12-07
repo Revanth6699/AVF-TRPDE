@@ -22,7 +22,7 @@ import {
 } from "../api/experiments";
 import { getDatasets } from "../api/datasets";
 import { getForecast, type ForecastResponse } from "../api/forecasts";
-import ExperimentResults from "../components/ExperimentResults";
+import ExperimentResults, { ResearchDataView } from "../components/ExperimentResults";
 import type { DatasetListItem } from "../types/api";
 import type {
   ExperimentRequest,
@@ -832,7 +832,7 @@ export default function Experiments() {
               <div className="experiment-results-note">No separately persisted forecast records were found for this experiment.</div>
             )}
             <ExperimentResults experimentName={experiment.name} result={result} />
-            {Object.keys(riskAnalysis).length > 0 && <div className="experiment-results-note"><strong>Risk analysis status:</strong> {String(riskAnalysis.status ?? "unknown")} — {String(riskAnalysis.reason ?? "")}</div>}
+            {Object.keys(riskAnalysis).length > 0 && <ResearchDataView title="Risk analysis results" data={riskAnalysis} />}
             <details className="experiment-results-raw"><summary>Full execution result (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(result, null, 2)}</pre></details>
           </section>
         ) : null;
