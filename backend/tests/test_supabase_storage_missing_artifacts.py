@@ -58,3 +58,53 @@ def test_supabase_storage_unrelated_400_remains_storage_error(monkeypatch) -> No
 
     with pytest.raises(StorageError, match="request failed"):
         _storage()._storage_request("GET", "artifacts/exp/checkpoint.json")
+
+
+
+def test_supabase_storage_retries_transient_520_then_succeeds(monkeypatch) -> None:
+    import backend.app.storage as storage_module
+
+    responses = iter([
+        _Response(520, {"error": "upstream unavailable"}),
+        _Response(200, {}),
+    ])
+    calls = []
+    sleeps = []
+
+    def fake_request(*args, **kwargs):
+        calls.append((args, kwargs))
+        return next(responses)
+
+    monkeypatch.setattr(storage_module.requests, "request", fake_request)
+    monkeypatch.setattr(storage_module.time, "sleep", sleeps.append)
+
+    response = _storage()._storage_request(
+        "POST",
+        "artifacts/exp/results.parquet",
+        data=b"parquet",
+        headers={"Content-Type": "application/octet-stream", "x-upsert": "true"},
+    )
+
+    assert response.status_code == 200
+    assert len(calls) == 2
+    assert sleeps == [0.5]
+
+
+def test_supabase_storage_stops_after_bounded_transient_retries(monkeypatch) -> None:
+    import backend.app.storage as storage_module
+
+    calls = []
+    sleeps = []
+
+    def fake_request(*args, **kwargs):
+        calls.append((args, kwargs))
+        return _Response(520, {"error": "upstream unavailable"})
+
+    monkeypatch.setattr(storage_module.requests, "request", fake_request)
+    monkeypatch.setattr(storage_module.time, "sleep", sleeps.append)
+
+    with pytest.raises(StorageError, match="request failed \(520\)"):
+        _storage()._storage_request("POST", "artifacts/exp/results.parquet", data=b"parquet")
+
+    assert len(calls) == 4
+    assert sleeps == [0.5, 1.0, 2.0]
