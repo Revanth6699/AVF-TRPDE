@@ -320,6 +320,20 @@ export default function ExperimentResults({ experimentName, result }: Props) {
       </div>
 
       <div className="experiment-results-section">
+        <h3>Model performance comparison</h3>
+        <div className="experiment-metric-grid">
+          {comparisons.map(({ metric, values }) => (
+            <article className="experiment-metric-card" key={metric}>
+              <strong>{metric}</strong>
+              <div className="experiment-metric-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={values} layout="vertical" margin={{ top: 3, right: 12, left: 8, bottom: 3 }}><XAxis type="number" tick={{ fontSize: 9 }} /><YAxis type="category" dataKey="model" width={82} tick={{ fontSize: 9 }} /><Tooltip formatter={(value) => typeof value === "number" ? fmt(value, 6) : value} /><Bar dataKey="value" fill="#2563eb" radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div>
+              {values.map((item) => { const ci = metrics[item.model]?.[metric]?.confidence_interval; return <div className="experiment-ci-row" key={item.model}><span>{item.model}</span><span>{fmt(item.value, 6)}{ci ? ` · CI [${fmt(ci.lower, 6)}, ${fmt(ci.upper, 6)}]` : ""}</span></div>; })}
+            </article>
+          ))}
+        </div>
+      </div>
+
+
+      <div className="experiment-results-section">
         <h3>Forecast error diagnostics</h3>
         <p className="experiment-section-help">Diagnostics are calculated from saved out-of-sample predictions for the selected asset. No observations are removed, winsorized, or clipped. The top-10 share measures how concentrated each model's squared error is in its ten largest errors.</p>
         {forecastDiagnostics.length ? (
@@ -334,19 +348,7 @@ export default function ExperimentResults({ experimentName, result }: Props) {
         ) : <p className="experiment-chart-message">Saved prediction rows are required for error diagnostics.</p>}
       </div>
 
-      <div className="experiment-results-section">
-        <h3>Model performance comparison</h3>
-        <div className="experiment-metric-grid">
-          {comparisons.map(({ metric, values }) => (
-            <article className="experiment-metric-card" key={metric}>
-              <strong>{metric}</strong>
-              <div className="experiment-metric-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={values} layout="vertical" margin={{ top: 3, right: 12, left: 8, bottom: 3 }}><XAxis type="number" tick={{ fontSize: 9 }} /><YAxis type="category" dataKey="model" width={82} tick={{ fontSize: 9 }} /><Tooltip formatter={(value) => typeof value === "number" ? fmt(value, 6) : value} /><Bar dataKey="value" fill="#2563eb" radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div>
-              {values.map((item) => { const ci = metrics[item.model]?.[metric]?.confidence_interval; return <div className="experiment-ci-row" key={item.model}><span>{item.model}</span><span>{fmt(item.value, 6)}{ci ? ` · CI [${fmt(ci.lower, 6)}, ${fmt(ci.upper, 6)}]` : ""}</span></div>; })}
-            </article>
-          ))}
-        </div>
-      </div>
-
+      
       {assetEvaluation?.pairwise_diebold_mariano && (
         <div className="experiment-results-section">
           <h3>Pairwise Diebold–Mariano tests</h3>

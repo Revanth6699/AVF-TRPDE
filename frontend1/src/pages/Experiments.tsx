@@ -796,7 +796,10 @@ export default function Experiments() {
               <div><span>Prediction rows</span><strong>{Number(result.prediction_rows ?? 0).toLocaleString()}</strong></div>
               <div><span>Models executed</span><strong>{Array.isArray(result.models_executed) ? result.models_executed.length : 0}</strong></div>
             </div>
-            <div className="experiment-results-section">
+            
+            <ExperimentResults experimentName={experiment.name} result={result} />
+            {Object.keys(riskAnalysis).length > 0 && <ResearchDataView title="Risk analysis results" data={riskAnalysis} />}
+<div className="experiment-results-section">
               <h3>Model execution</h3>
               <div className="table-wrap"><table className="data-table"><thead><tr><th>Model</th><th>Walk-forward folds</th><th>Predictions</th></tr></thead><tbody>
                 {Object.entries(modelResults).map(([model, values]) => <tr key={model}><td>{model}</td><td>{values.fold_count ?? "—"}</td><td>{values.prediction_count?.toLocaleString() ?? "—"}</td></tr>)}
@@ -814,7 +817,7 @@ export default function Experiments() {
                     <table className="data-table">
                       <thead><tr><th>Target timestamp</th><th>Asset</th><th>Actual volatility</th><th>Predicted volatility</th></tr></thead>
                       <tbody>
-                        {forecast.forecasts.slice(0, 100).map((point, index) => (
+                        {forecast.forecasts.map((point, index) => (
                           <tr key={point.timestamp + point.asset_id + index}>
                             <td>{new Date(point.timestamp).toLocaleString()}</td>
                             <td>{point.asset_id}</td>
@@ -831,8 +834,7 @@ export default function Experiments() {
             ) : (
               <div className="experiment-results-note">No separately persisted forecast records were found for this experiment.</div>
             )}
-            <ExperimentResults experimentName={experiment.name} result={result} />
-            {Object.keys(riskAnalysis).length > 0 && <ResearchDataView title="Risk analysis results" data={riskAnalysis} />}
+
             <details className="experiment-results-raw"><summary>Full execution result (JSON)</summary><pre className="experiment-results-json">{JSON.stringify(result, null, 2)}</pre></details>
           </section>
         ) : null;
