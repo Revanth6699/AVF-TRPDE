@@ -373,3 +373,33 @@ td { font-size:11px; }
   .risk-measure-grid > div { padding: 10px 8px; }
   .risk-measure-grid strong { font-size: 12px; }
 }
+
+
+/* Results layout: lead with charts, keep long result tables compact and scrollable. */
+.experiment-results-panel .table-wrap {
+  max-height: 300px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.experiment-results-panel .table-wrap .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-elevated);
+}
+.experiment-results-panel .table-wrap .data-table {
+  width: max-content;
+  min-width: 100%;
+}
+.experiment-results-panel .risk-table-scroll {
+  max-height: 280px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.experiment-results-panel .risk-table-scroll .risk-backtest-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
