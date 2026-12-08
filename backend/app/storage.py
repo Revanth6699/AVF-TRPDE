@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import requests
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -1262,13 +1263,29 @@ class SupabaseDuckDBStorage(DuckDBStorage):
 
     def _storage_request(self, method: str, object_path: str, **kwargs: Any) -> requests.Response:
         headers = {"apikey": self._supabase_key, "Authorization": f"Bearer {self._supabase_key}", **kwargs.pop("headers", {})}
-        response = requests.request(method, f"{self._supabase_url}/storage/v1/object/avf-datasets/{object_path}",
-                                    headers=headers, timeout=60, **kwargs)
-        if response.status_code >= 400:
+        url = f"{self._supabase_url}/storage/v1/object/avf-datasets/{object_path}"
+        retryable_statuses = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
+        max_attempts = 4
+
+        for attempt in range(max_attempts):
+            try:
+                response = requests.request(
+                    method, url, headers=headers, timeout=60, **kwargs
+                )
+            except requests.RequestException as exc:
+                if attempt + 1 >= max_attempts:
+                    raise StorageError(
+                        f"Supabase Storage request failed after {max_attempts} attempts: {exc}"
+                    ) from exc
+                time.sleep(min(0.5 * (2 ** attempt), 4.0))
+                continue
+
+            if response.status_code < 400:
+                return response
+
             # Supabase Storage can report a missing object as HTTP 400 while
             # its structured error body identifies the underlying 404/NoSuchKey.
-            # Normalize both response forms so checkpoint recovery can treat a
-            # not-yet-created artifact as an ordinary cache miss.
+            # Treat a missing checkpoint as a cache miss, not a transient error.
             if method.upper() == "GET":
                 missing_object = response.status_code == 404
                 if not missing_object:
@@ -1287,8 +1304,17 @@ class SupabaseDuckDBStorage(DuckDBStorage):
                     raise RecordNotFoundError(
                         f"Supabase Storage object '{object_path}' was not found."
                     )
-            raise StorageError(f"Supabase Storage request failed ({response.status_code}): {response.text[:500]}")
-        return response
+
+            if response.status_code not in retryable_statuses or attempt + 1 >= max_attempts:
+                raise StorageError(
+                    f"Supabase Storage request failed ({response.status_code}): {response.text[:500]}"
+                )
+
+            # Artifact writes use x-upsert, so retrying a transient response is
+            # idempotent and cannot create duplicate objects.
+            time.sleep(min(0.5 * (2 ** attempt), 4.0))
+
+        raise StorageError("Supabase Storage request exhausted its retry budget.")
 
     def _restore_remote_records(self) -> None:
         datasets = self._rest("GET", "avf_datasets", params={"select": "record,object_path", "order": "created_at.asc"}).json()
