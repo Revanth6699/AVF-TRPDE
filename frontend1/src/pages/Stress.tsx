@@ -1,6 +1,6 @@
 import { Activity, AlertTriangle, RefreshCw, Shield, Zap } from "lucide-react";
 import { useState } from "react";
-import { getStressResults, runStressAnalysis, type StressRunResponse } from "../api/stress";
+import { getStressResults, runStressAnalysis, getPortfolioShocks, runPortfolioShocks, type StressRunResponse, type PortfolioShockResponse } from "../api/stress";
 
 function messageFrom(error: unknown): string {
   const value = error as { response?: { data?: { detail?: string } }; message?: string };
@@ -11,6 +11,8 @@ export default function Stress() {
   const [experimentName, setExperimentName] = useState("");
   const [strategy, setStrategy] = useState("risk_targeted");
   const [records, setRecords] = useState<StressRunResponse[]>([]);
+  const [shockResults, setShockResults] = useState<PortfolioShockResponse | null>(null);
+  const [shockBusy, setShockBusy] = useState(false);
   const [busy, setBusy] = useState<"run" | "load" | null>(null);
   const [error, setError] = useState("");
 
@@ -33,6 +35,48 @@ export default function Stress() {
       setError(messageFrom(requestError));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function runHypotheticalShocks() {
+    if (!experimentName.trim() || !strategy.trim()) {
+      setError("Choose a completed experiment and portfolio strategy first.");
+      return;
+    }
+    setShockBusy(true);
+    setError("");
+    try {
+      const result = await runPortfolioShocks({
+        experiment_name: experimentName.trim(),
+        strategy: strategy.trim(),
+        scenarios: [
+          { name: "Moderate correction", immediate_shock: -0.05, subsequent_period_return: 0, horizon_periods: 0 },
+          { name: "Severe correction", immediate_shock: -0.15, subsequent_period_return: 0, horizon_periods: 0 },
+          { name: "Severe and prolonged decline", immediate_shock: -0.20, subsequent_period_return: -0.02, horizon_periods: 5 },
+        ],
+      });
+      setShockResults(result);
+    } catch (requestError) {
+      setError(messageFrom(requestError));
+    } finally {
+      setShockBusy(false);
+    }
+  }
+
+  async function loadHypotheticalShocks() {
+    if (!experimentName.trim() || !strategy.trim()) {
+      setError("Enter an experiment name and strategy to retrieve saved shocks.");
+      return;
+    }
+    setShockBusy(true);
+    setError("");
+    try {
+      const result = await getPortfolioShocks(experimentName.trim(), strategy.trim());
+      setShockResults(result);
+    } catch (requestError) {
+      setError(messageFrom(requestError));
+    } finally {
+      setShockBusy(false);
     }
   }
 
@@ -103,6 +147,44 @@ export default function Stress() {
           </button>
         </div>
         {error && <div className="inline-alert" role="alert"><AlertTriangle size={16} />{error}</div>}
+      </section>
+
+      <section className="surface surface-padding stress-config">
+        <div className="stress-config-intro">
+          <div className="stress-icon"><Zap size={19} /></div>
+          <div>
+            <h2>Hypothetical portfolio shocks</h2>
+            <p>Deterministic parallel shocks to the saved portfolio NAV. The preset values are illustrative assumptions, not estimated probabilities or forecasts.</p>
+          </div>
+        </div>
+        <div className="stress-actions">
+          <button className="primary-button" type="button" onClick={runHypotheticalShocks} disabled={shockBusy}>
+            {shockBusy ? <RefreshCw className="spin" size={15} /> : <Zap size={15} />}
+            Run illustrative shock set
+          </button>
+          <button className="secondary-button" type="button" onClick={loadHypotheticalShocks} disabled={shockBusy}>
+            <Activity size={15} /> Load saved shocks
+          </button>
+        </div>
+        {shockResults && (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Scenario</th><th>Immediate shock</th><th>Subsequent return</th><th>Horizon</th><th>Stressed NAV</th><th>Incremental loss</th><th>Loss vs baseline</th></tr></thead>
+              <tbody>{shockResults.results.map((item) => (
+                <tr key={item.scenario}>
+                  <td>{item.scenario}</td>
+                  <td>{(item.immediate_shock * 100).toFixed(2)}%</td>
+                  <td>{(item.subsequent_period_return * 100).toFixed(2)}%</td>
+                  <td>{item.horizon_periods} periods</td>
+                  <td>{item.stressed_nav_from_initial_capital.toFixed(6)}</td>
+                  <td>{item.incremental_loss_vs_baseline.toFixed(6)}</td>
+                  <td>{(item.incremental_loss_pct_vs_baseline * 100).toFixed(2)}%</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        {shockResults && <p className="stress-method-note">{shockResults.method} {shockResults.limitations.join(" ")}</p>}
       </section>
 
       {records.length > 0 ? (
