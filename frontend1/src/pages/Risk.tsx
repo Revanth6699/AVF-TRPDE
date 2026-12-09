@@ -175,6 +175,21 @@ export default function Risk() {
         }
         setRiskResult(latest);
         setShowConfig(false);
+        if (latest.request_config) {
+          const savedRequest = latest.request_config;
+          try {
+            const backtest = await postRiskBacktest(savedRequest);
+            if (active) setBacktestResult(backtest);
+          } catch {
+            // A saved risk record may predate backtest support.
+          }
+          try {
+            const comparison = await postRiskComparison(savedRequest);
+            if (active) setComparisonResult(comparison);
+          } catch {
+            // Comparison requires at least two saved model results.
+          }
+        }
       } catch {
         // Leave the empty state intact if the saved-analysis lookup is unavailable.
       }
