@@ -451,6 +451,16 @@ def _prepare_hourly_research_dataset(
     assets = tuple(sorted(raw["asset_id"].astype(str).str.upper().unique()))
     frame = _validate_ohlcv_frame(raw, assets)
     frame = frame.sort_values(["asset_id", "timestamp"], kind="mergesort").copy()
+    for asset_id, asset_frame in frame.groupby("asset_id", sort=True):
+        gaps = asset_frame["timestamp"].diff().dropna()
+        if source_frequency in {"5min", "5m", "intraday"} and not gaps.eq(pd.Timedelta(minutes=5)).all():
+            raise DatasetResolutionError(
+                f"Five-minute source for asset '{asset_id}' contains missing or irregular 5-minute intervals."
+            )
+        if source_frequency in {"1h", "hourly", "60min"} and not gaps.eq(pd.Timedelta(hours=1)).all():
+            raise DatasetResolutionError(
+                f"Hourly source for asset '{asset_id}' contains missing or irregular one-hour intervals."
+            )
     frame["hour_timestamp"] = frame["timestamp"].dt.floor("h")
     frame["bar_return"] = frame.groupby("asset_id", sort=False)["close"].transform(
         lambda values: np.log(values).diff()
