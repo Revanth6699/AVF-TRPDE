@@ -432,8 +432,10 @@ export default function Portfolios() {
               {filteredRecords.map((record) => (
                 <button
                   className={`portfolio-record ${
-                    selected?.experiment_name === record.experiment_name &&
-                    selected?.strategy === record.strategy
+                    (selected?.run_id && record.run_id
+                      ? selected.run_id === record.run_id
+                      : selected?.experiment_name === record.experiment_name &&
+                        selected?.strategy === record.strategy)
                       ? "portfolio-record-selected"
                       : ""
                   }`}
