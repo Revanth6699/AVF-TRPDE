@@ -18,6 +18,7 @@ from backend.app.api.v1.risk_research import router as risk_research_router
 from backend.app.api.v1.portfolios import router as portfolios_router
 from backend.app.api.v1.reports import router as reports_router
 from backend.app.api.v1.stress import router as stress_router
+from backend.app.api.v1.stress_shocks import router as stress_shocks_router
 
 
 app = FastAPI(
@@ -64,6 +65,7 @@ app.include_router(risk_research_router)
 app.include_router(portfolios_router)
 app.include_router(reports_router)
 app.include_router(stress_router)
+app.include_router(stress_shocks_router)
 
 
 @app.get("/health", tags=["System"])
