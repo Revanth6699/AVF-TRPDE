@@ -14,13 +14,14 @@ import {
   WalletCards,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 
 import {
   createPortfolio,
   getPortfolio,
+  listPortfolios,
   comparePortfolios,
   type PortfolioRequest,
   type PortfolioResponse,
@@ -95,6 +96,22 @@ export default function Portfolios() {
   const [error, setError] = useState("");
   const [comparison, setComparison] = useState<PortfolioComparisonResponse | null>(null);
   const [comparing, setComparing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    listPortfolios()
+      .then((saved) => {
+        if (!active) return;
+        setRecords(saved);
+        if (saved.length > 0) setSelected(saved[0]);
+      })
+      .catch((requestError) => {
+        if (!active) return;
+        const value = requestError as { response?: { data?: { detail?: string } }; message?: string };
+        setError(value.response?.data?.detail || value.message || "Unable to restore saved portfolio results.");
+      });
+    return () => { active = false; };
+  }, []);
 
   const filteredRecords = useMemo(() => {
     const query = search.trim().toLowerCase();
