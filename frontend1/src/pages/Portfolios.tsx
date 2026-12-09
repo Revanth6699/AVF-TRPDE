@@ -61,10 +61,9 @@ const EMPTY_FORM: PortfolioRequest = {
   risk_aversion: 3.0,
 };
 
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("en-IN", {
-    maximumFractionDigits: 4,
-  }).format(value);
+function formatNumber(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 }).format(value);
 }
 
 function formatDate(value: string) {
