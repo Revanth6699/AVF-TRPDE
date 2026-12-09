@@ -7,6 +7,7 @@ import pytest
 from backend.app.research.integration.dataset_resolver import (
     DatasetResolutionError,
     _normalize_interval,
+    _prepare_hourly_research_dataset,
     prepare_research_dataset,
 )
 
@@ -107,3 +108,61 @@ def test_missing_intraday_day_does_not_skip_forward_to_a_later_target() -> None:
     # day 3 has no RV, day 2 cannot silently be labelled with day 4's RV.
     with pytest.raises(DatasetResolutionError, match="no complete next-day target"):
         prepare_research_dataset(daily, intraday_dataframe=intraday)
+
+
+def _five_minute_frame(hours: int = 48) -> pd.DataFrame:
+    timestamps = pd.date_range("2024-01-01 00:00:00", periods=hours * 12, freq="5min")
+    steps = np.arange(len(timestamps), dtype=float)
+    close = 40_000.0 * np.exp(0.00005 * steps + 0.0008 * np.sin(steps / 3.0))
+    return pd.DataFrame({
+        "timestamp": timestamps,
+        "asset_id": "BTCUSDT",
+        "open": close * 0.9999,
+        "high": close * 1.0002,
+        "low": close * 0.9998,
+        "close": close,
+        "volume": np.full(len(close), 2.0),
+    })
+
+
+def test_five_minute_input_builds_next_hour_realized_variance() -> None:
+    source = _five_minute_frame()
+    result = _prepare_hourly_research_dataset(source, source_frequency="5min")
+
+    assert not result.empty
+    assert result.attrs["data_lineage"]["research_frequency"] == "hourly"
+    assert result.attrs["data_lineage"]["forecast_horizon"] == "next_hour"
+    assert result.attrs["data_lineage"]["realized_variance_method"] == "sum_squared_5min_log_returns"
+    assert result["target_timestamp"].sub(result["timestamp"]).eq(pd.Timedelta(hours=1)).all()
+    assert result["timestamp"].iloc[0] == pd.Timestamp("2024-01-01 02:00:00")
+    assert len(result) == 46  # first hour lacks a leading return; final hour lacks a next-hour target
+
+    source = source.copy()
+    source["bar_return"] = np.log(source["close"]).diff()
+    source["hour"] = source["timestamp"].dt.floor("h")
+    expected_rv = source.loc[source["hour"] == pd.Timestamp("2024-01-01 01:00:00"), "bar_return"].pow(2).sum()
+    actual_rv = result.loc[result["timestamp"] == pd.Timestamp("2024-01-01 02:00:00"), "realized_variance"].iloc[0]
+    assert actual_rv == pytest.approx(expected_rv)
+
+
+def test_five_minute_hourly_path_rejects_incomplete_hours() -> None:
+    source = _five_minute_frame()
+    source = source.loc[source["timestamp"] != pd.Timestamp("2024-01-01 02:25:00")]
+    with pytest.raises(DatasetResolutionError, match="missing or irregular 5-minute intervals"):
+        _prepare_hourly_research_dataset(source, source_frequency="5min")
+
+
+def test_native_hourly_input_is_labelled_as_variance_proxy() -> None:
+    source = _five_minute_frame()
+    hourly = source.groupby(source["timestamp"].dt.floor("h"), as_index=False).agg(
+        timestamp=("timestamp", "first"),
+        asset_id=("asset_id", "first"),
+        open=("open", "first"),
+        high=("high", "max"),
+        low=("low", "min"),
+        close=("close", "last"),
+        volume=("volume", "sum"),
+    )
+    result = _prepare_hourly_research_dataset(hourly, source_frequency="1h")
+    assert result.attrs["data_lineage"]["realized_variance_method"] == "squared_hourly_close_to_close_return_proxy"
+    np.testing.assert_allclose(result["realized_variance"], np.square(result["return"]))
