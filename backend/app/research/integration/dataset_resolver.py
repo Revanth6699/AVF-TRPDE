@@ -433,24 +433,162 @@ def prepare_research_dataset(
     return result
 
 
+def _prepare_hourly_research_dataset(
+    raw: pd.DataFrame,
+    *,
+    source_frequency: str,
+) -> pd.DataFrame:
+    """
+    Build one supervised observation per UTC hour.
+
+    For 5-minute input, hourly realized variance is the sum of squared
+    five-minute close-to-close log returns within each hour. The first
+    hour is excluded because its first interval has no prior close in the
+    uploaded file. Incomplete subsequent hours are rejected, not imputed.
+    For native hourly input, squared hourly close-to-close return is used
+    as an explicitly labelled variance proxy, not intrahour realized variance.
+    """
+    assets = tuple(sorted(raw["asset_id"].astype(str).str.upper().unique()))
+    frame = _validate_ohlcv_frame(raw, assets)
+    frame = frame.sort_values(["asset_id", "timestamp"], kind="mergesort").copy()
+    frame["hour_timestamp"] = frame["timestamp"].dt.floor("h")
+    frame["bar_return"] = frame.groupby("asset_id", sort=False)["close"].transform(
+        lambda values: np.log(values).diff()
+    )
+
+    if source_frequency in {"5min", "5m", "intraday"}:
+        counts = frame.groupby(["asset_id", "hour_timestamp"], sort=True).size()
+        # The first hour per asset has one unavailable leading return; omit it.
+        first_hours = frame.groupby("asset_id")["hour_timestamp"].min().to_dict()
+        invalid_hours = [
+            (asset, hour, int(count))
+            for (asset, hour), count in counts.items()
+            if count != 12 and hour != first_hours.get(asset)
+        ]
+        if invalid_hours:
+            sample = ", ".join(
+                f"{asset}@{hour.isoformat()} ({count}/12 bars)"
+                for asset, hour, count in invalid_hours[:5]
+            )
+            raise DatasetResolutionError(
+                "Five-minute input contains incomplete UTC hours; hourly RV "
+                f"requires 12 bars per hour. Examples: {sample}"
+            )
+
+        grouped = frame.groupby(["asset_id", "hour_timestamp"], sort=True)
+        hourly = grouped.agg(
+            open=("open", "first"),
+            high=("high", "max"),
+            low=("low", "min"),
+            close=("close", "last"),
+            volume=("volume", "sum"),
+            realized_variance=("bar_return", lambda values: float(np.square(values.dropna()).sum())),
+            intraday_return_count=("bar_return", "count"),
+            source_bar_count=("close", "size"),
+        ).reset_index().rename(columns={"hour_timestamp": "timestamp"})
+
+        # Exclude the first hour because the first 5-minute return needs a
+        # prior close outside the registered file's date range.
+        hourly = hourly.loc[
+            hourly.apply(lambda row: row["timestamp"] != first_hours.get(row["asset_id"]), axis=1)
+        ].copy()
+        incomplete = hourly["source_bar_count"].ne(12) | hourly["intraday_return_count"].ne(12)
+        if incomplete.any():
+            raise DatasetResolutionError(
+                "Five-minute input has hourly buckets without 12 valid intrabar returns; "
+                "repair the source history rather than filling missing observations."
+            )
+        hourly["realized_volatility"] = np.sqrt(hourly["realized_variance"])
+        hourly["realized_variance_method"] = "sum_squared_5min_log_returns"
+    elif source_frequency in {"1h", "hourly", "60min"}:
+        hourly = frame.rename(columns={"timestamp": "timestamp"}).copy()
+        hourly["return"] = hourly.groupby("asset_id", sort=False)["close"].transform(
+            lambda values: np.log(values).diff()
+        )
+        hourly["realized_variance"] = np.square(hourly["return"])
+        hourly["realized_volatility"] = hourly["return"].abs()
+        hourly["realized_variance_method"] = "squared_hourly_close_to_close_return_proxy"
+    else:
+        raise DatasetResolutionError(
+            f"Hourly research is not implemented for source frequency '{source_frequency}'. "
+            "Supported intraday inputs are 5-minute bars and native 1-hour bars."
+        )
+
+    hourly = hourly.sort_values(["asset_id", "timestamp"], kind="mergesort").reset_index(drop=True)
+    if "return" not in hourly.columns:
+        hourly["return"] = hourly.groupby("asset_id", sort=False)["close"].transform(
+            lambda values: np.log(values).diff()
+        )
+    grouped = hourly.groupby("asset_id", sort=False)
+    hourly["target"] = grouped["realized_volatility"].shift(-1)
+    hourly["target_timestamp"] = grouped["timestamp"].shift(-1)
+    hourly["target_return"] = grouped["return"].shift(-1)
+
+    required = [
+        "open", "high", "low", "close", "volume", "return",
+        "realized_variance", "realized_volatility", "target", "target_return",
+    ]
+    result = hourly.dropna(subset=required + ["target_timestamp"]).copy()
+    if result.empty:
+        raise DatasetResolutionError(
+            "Hourly research preparation produced no complete next-hour targets."
+        )
+    values = result[required].to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (result[["realized_variance", "realized_volatility", "target"]] < 0).any().any():
+        raise DatasetResolutionError("Hourly research data contains invalid or negative variance values.")
+    result = result.sort_values(["timestamp", "asset_id"], kind="mergesort").reset_index(drop=True)
+    if result.duplicated(["asset_id", "timestamp"]).any():
+        raise DatasetResolutionError("Hourly research dataset must contain one row per asset/hour.")
+    result.attrs["data_lineage"] = {
+        **dict(raw.attrs.get("ingestion_lineage", {})),
+        "raw_input_rows": int(len(raw)),
+        "hourly_ohlcv_rows_before_target_validation": int(len(hourly)),
+        "research_rows_after_next_hour_target_validation": int(len(result)),
+        "source_frequency": source_frequency,
+        "research_frequency": "hourly",
+        "forecast_horizon": "next_hour",
+        "intraday_aggregated_to_hourly": source_frequency in {"5min", "5m", "intraday"},
+        "aggregation": (
+            "UTC hourly OHLCV; realized variance=sum of squared 5-minute log returns"
+            if source_frequency in {"5min", "5m", "intraday"}
+            else "native hourly OHLCV; squared hourly close-to-close return proxy"
+        ),
+        "realized_variance_method": str(result["realized_variance_method"].iloc[0]),
+        "hourly_rows_excluded_for_initial_return_or_next_hour_target": int(len(hourly) - len(result)),
+    }
+    return result
+
+
 def resolve_research_dataset(
     dataset: dict[str, Any],
     *,
     parameters: dict[str, Any] | None = None,
 ) -> pd.DataFrame:
-    """Resolve a registered dataset and prepare it for daily walk-forward research."""
+    """Resolve data and select a daily or hourly research path from source frequency."""
     if not isinstance(dataset, dict):
         raise TypeError("dataset must be a dictionary.")
 
     effective_parameters = dict(parameters or {})
     raw = _load_raw_dataset(dataset, parameters=effective_parameters)
-
     frequency = str(dataset.get("frequency", "daily")).strip().lower()
-    if frequency in INTRADAY_FREQUENCIES:
-        prepared = prepare_research_dataset(raw)
-    else:
+
+    if frequency in {"5min", "5m", "intraday"}:
+        prepared = _prepare_hourly_research_dataset(raw, source_frequency=frequency)
+    elif frequency in {"1h", "hourly", "60min"}:
+        prepared = _prepare_hourly_research_dataset(raw, source_frequency=frequency)
+    elif frequency in DAILY_INTERVALS:
         intraday = _load_intraday_dataset(dataset, parameters=effective_parameters)
         prepared = prepare_research_dataset(raw, intraday_dataframe=intraday)
+    elif frequency in INTRADAY_FREQUENCIES:
+        raise DatasetResolutionError(
+            f"Source frequency '{frequency}' has no registered research aggregation. "
+            "Supported intraday research frequencies are 5min and 1h; daily evaluation remains available."
+        )
+    else:
+        raise DatasetResolutionError(
+            f"Unsupported registered dataset frequency '{frequency}'."
+        )
+
     lineage = dict(prepared.attrs.get("data_lineage", {}))
     lineage["registered_source_rows"] = int(dataset.get("row_count", 0) or 0)
     lineage["registered_source_frequency"] = frequency
