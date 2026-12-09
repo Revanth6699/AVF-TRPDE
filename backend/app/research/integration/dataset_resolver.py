@@ -500,11 +500,20 @@ def _prepare_hourly_research_dataset(
         # Keep the first bucket temporarily as close-to-close return context.
         # It is excluded from forecast origins after the hourly return feature
         # is calculated; its partial RV is never used as a research target.
-        incomplete = hourly["source_bar_count"].ne(12) | hourly["intraday_return_count"].ne(12)
+        # The first bucket is context only: its first 5-minute return is
+        # unavailable without a prior close in the uploaded file. Validate
+        # complete OHLCV bars and all 12 returns for every later bucket.
+        first_bucket = hourly["timestamp"].eq(
+            hourly.groupby("asset_id", sort=False)["timestamp"].transform("min")
+        )
+        incomplete = (~first_bucket) & (
+            hourly["source_bar_count"].ne(12) | hourly["intraday_return_count"].ne(12)
+        )
         if incomplete.any():
             raise DatasetResolutionError(
-                "Five-minute input has hourly buckets without 12 valid intrabar returns; "
-                "repair the source history rather than filling missing observations."
+                "Five-minute input has hourly buckets after the initial context bucket "
+                "without 12 valid intrabar returns; repair the source history rather "
+                "than filling missing observations."
             )
         hourly["realized_volatility"] = np.sqrt(hourly["realized_variance"])
         hourly["realized_variance_method"] = "sum_squared_5min_log_returns"
