@@ -134,13 +134,14 @@ def test_five_minute_input_builds_next_hour_realized_variance() -> None:
     assert result.attrs["data_lineage"]["forecast_horizon"] == "next_hour"
     assert result.attrs["data_lineage"]["realized_variance_method"] == "sum_squared_5min_log_returns"
     assert result["target_timestamp"].sub(result["timestamp"]).eq(pd.Timedelta(hours=1)).all()
+    assert result["timestamp"].iloc[0] == pd.Timestamp("2024-01-01 02:00:00")
     assert len(result) == 46  # first hour lacks a leading return; final hour lacks a next-hour target
 
     source = source.copy()
     source["bar_return"] = np.log(source["close"]).diff()
     source["hour"] = source["timestamp"].dt.floor("h")
     expected_rv = source.loc[source["hour"] == pd.Timestamp("2024-01-01 01:00:00"), "bar_return"].pow(2).sum()
-    actual_rv = result.loc[result["timestamp"] == pd.Timestamp("2024-01-01 01:00:00"), "realized_variance"].iloc[0]
+    actual_rv = result.loc[result["timestamp"] == pd.Timestamp("2024-01-01 02:00:00"), "realized_variance"].iloc[0]
     assert actual_rv == pytest.approx(expected_rv)
 
 
