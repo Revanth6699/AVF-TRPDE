@@ -508,6 +508,33 @@ export default function Portfolios() {
                 </span>
               </div>
 
+              {selected.performance && Object.keys(selected.performance).length > 0 && (
+                <div className="portfolio-position-preview">
+                  <div className="section-kicker">PORTFOLIO EVALUATION</div>
+                  <div className="position-list">
+                    {[
+                      ["Total return", "total_return"],
+                      ["Annualized return", "annualized_return"],
+                      ["Annualized volatility", "annualized_volatility"],
+                      ["Sharpe ratio", "sharpe_ratio"],
+                      ["Sortino ratio", "sortino_ratio"],
+                      ["Maximum drawdown", "max_drawdown"],
+                      ["VaR 95%", "var_95"],
+                      ["VaR 99%", "var_99"],
+                      ["Expected shortfall 95%", "es_95"],
+                      ["Total turnover", "total_turnover"],
+                      ["Transaction costs", "total_transaction_cost"],
+                      ["Net P&L", "net_pnl"],
+                    ].map(([label, key]) => (
+                      <div className="position-row" key={key}>
+                        <span>{label}</span>
+                        <strong>{formatNumber(selected.performance[key] ?? null)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="portfolio-position-preview">
                 <div className="section-kicker">POSITIONS</div>
 
