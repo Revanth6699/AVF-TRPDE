@@ -267,6 +267,7 @@ export default function Risk() {
     setError(null);
     setRiskResult(null);
     setBacktestResult(null);
+    setRiskEvaluation(null);
     setComparisonResult(null);
 
     if (!request.experiment_name.trim()) {
@@ -332,6 +333,8 @@ export default function Risk() {
 
       setRiskResult(response);
       setBacktestResult(null);
+    setRiskEvaluation(null);
+      setRiskEvaluation(null);
       setComparisonResult(null);
     } catch (requestError: any) {
       const detail =
@@ -385,6 +388,8 @@ export default function Risk() {
 
       setBacktestError(String(detail));
       setBacktestResult(null);
+    setRiskEvaluation(null);
+      setRiskEvaluation(null);
     } finally {
       setBacktesting(false);
     }
