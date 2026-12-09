@@ -70,7 +70,7 @@ function formatDate(value: string) {
   if (!value) return "—";
 
   // API timestamps are UTC. Treat legacy naive ISO values as UTC as well.
-  const normalized = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(value) ? value : `${value}Z`;
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`;
   const date = new Date(normalized);
 
   if (Number.isNaN(date.getTime())) return value;
@@ -549,6 +549,8 @@ export default function Portfolios() {
                       ["Expected shortfall 95%", "es_95"],
                       ["Total turnover", "total_turnover"],
                       ["Transaction costs", "total_transaction_cost"],
+                      ["Transaction cost rate", "transaction_cost_rate"],
+                      ["Annualization periods/year", "periods_per_year"],
                       ["Net P&L", "net_pnl"],
                     ].map(([label, key]) => (
                       <div className="position-row" key={key}>
