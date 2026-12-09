@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException
+from scipy.stats import beta, binomtest
 
 from backend.app.api.v1.risk import _filter_risk_points, _validate_request
 from backend.app.risk.christoffersen import christoffersen_test
@@ -14,6 +15,33 @@ from backend.app.storage import storage
 
 
 router = APIRouter(prefix="/risk/research", tags=["Risk Research"])
+
+
+def _exact_coverage_diagnostic(exception_count: int, observation_count: int, expected_rate: float) -> dict:
+    """Return finite-sample exact coverage inference and a Clopper-Pearson interval.
+
+    Kupiec's likelihood-ratio p-value is asymptotic. When fewer than five
+    exceptions are expected, its chi-square approximation can be unreliable.
+    Keep that statistic for comparability, but report an exact binomial test
+    and interval as the primary finite-sample diagnostic.
+    """
+    if observation_count <= 0 or not 0 <= exception_count <= observation_count:
+        raise ValueError("Invalid exception count for exact coverage diagnostic.")
+    exact = binomtest(exception_count, observation_count, expected_rate, alternative="two-sided")
+    alpha = 0.05
+    lower = 0.0 if exception_count == 0 else float(
+        beta.ppf(alpha / 2.0, exception_count, observation_count - exception_count + 1)
+    )
+    upper = 1.0 if exception_count == observation_count else float(
+        beta.ppf(1.0 - alpha / 2.0, exception_count + 1, observation_count - exception_count)
+    )
+    return {
+        "exact_binomial_p_value": float(exact.pvalue),
+        "exception_rate_ci_95_lower": lower,
+        "exception_rate_ci_95_upper": upper,
+        "finite_sample_reject_5pct": bool(exact.pvalue < alpha),
+        "finite_sample_method": "two-sided exact binomial test with 95% Clopper-Pearson interval",
+    }
 
 
 def _save_research_record(
@@ -80,6 +108,11 @@ def persist_var_backtest(request: RiskRequest) -> dict:
                 )
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+            exact_coverage = _exact_coverage_diagnostic(
+                kupiec.exception_count,
+                kupiec.observation_count,
+                kupiec.expected_exception_rate,
+            )
             results.append(
                 {
                     "asset_id": str(asset_id),
@@ -101,6 +134,27 @@ def persist_var_backtest(request: RiskRequest) -> dict:
                     "kupiec_lr_uc": kupiec.lr_statistic,
                     "kupiec_p_value": kupiec.p_value,
                     "kupiec_reject_5pct": kupiec.reject_null,
+                    "kupiec_asymptotic_p_value": kupiec.p_value,
+                    **exact_coverage,
+                    "primary_coverage_p_value": (
+                        exact_coverage["exact_binomial_p_value"]
+                        if expected < 5 else kupiec.p_value
+                    ),
+                    "primary_coverage_method": (
+                        exact_coverage["finite_sample_method"]
+                        if expected < 5 else "Kupiec likelihood-ratio chi-square approximation"
+                    ),
+                    "primary_coverage_reject_5pct": (
+                        exact_coverage["finite_sample_reject_5pct"]
+                        if expected < 5 else kupiec.reject_null
+                    ),
+                    "coverage_interpretation": (
+                        "inconclusive_low_expected_exceptions"
+                        if expected < 5 and not exact_coverage["finite_sample_reject_5pct"]
+                        else "coverage_rejected"
+                        if (exact_coverage["finite_sample_reject_5pct"] if expected < 5 else kupiec.reject_null)
+                        else "not_rejected"
+                    ),
                     "transition_counts": {
                         "n00": christoffersen.n00,
                         "n01": christoffersen.n01,
