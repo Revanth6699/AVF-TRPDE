@@ -1451,6 +1451,22 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             if isinstance(item.get("record"), dict) and item["record"]
         ]
 
+    def get_risk(self, experiment_name: str, model: str) -> dict[str, Any] | None:
+        if not self._supabase_enabled:
+            return super().get_risk(experiment_name, model)
+        rows = self._rest("GET", "avf_results", params={"select": "record", "result_type": "eq.risk", "experiment_name": f"eq.{experiment_name}", "result_key": f"eq.{model}", "limit": "1"}).json()
+        record = rows[0].get("record") if rows else None
+        return dict(record) if isinstance(record, dict) else None
+
+    def list_risks(self, experiment_name: str | None = None) -> list[dict[str, Any]]:
+        if not self._supabase_enabled:
+            return super().list_risks(experiment_name)
+        params: dict[str, str] = {"select": "record,created_at", "result_type": "eq.risk", "order": "created_at.desc"}
+        if experiment_name is not None:
+            params["experiment_name"] = f"eq.{experiment_name}"
+        rows = self._rest("GET", "avf_results", params=params).json()
+        return [{**item["record"], "created_at": item.get("created_at")} for item in rows if isinstance(item.get("record"), dict) and item["record"]]
+
     def save_risk(self, record: dict[str, Any]) -> None:
         self._persist_result("risk", record, "model")
         super().save_risk(record)
