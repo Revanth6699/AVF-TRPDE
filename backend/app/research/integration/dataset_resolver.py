@@ -497,11 +497,9 @@ def _prepare_hourly_research_dataset(
             source_bar_count=("close", "size"),
         ).reset_index().rename(columns={"hour_timestamp": "timestamp"})
 
-        # Exclude the first hour because the first 5-minute return needs a
-        # prior close outside the registered file's date range.
-        hourly = hourly.loc[
-            hourly.apply(lambda row: row["timestamp"] != first_hours.get(row["asset_id"]), axis=1)
-        ].copy()
+        # Keep the first bucket temporarily as close-to-close return context.
+        # It is excluded from forecast origins after the hourly return feature
+        # is calculated; its partial RV is never used as a research target.
         incomplete = hourly["source_bar_count"].ne(12) | hourly["intraday_return_count"].ne(12)
         if incomplete.any():
             raise DatasetResolutionError(
@@ -532,6 +530,17 @@ def _prepare_hourly_research_dataset(
     # Timestamp each hourly observation at the hour's close, when all OHLCV
     # and realized-variance inputs for that row are actually observable.
     hourly["timestamp"] = hourly["timestamp"] + pd.Timedelta(hours=1)
+    if source_frequency in {"5min", "5m", "intraday"}:
+        first_origin_times = {
+            asset_id: first_hour + pd.Timedelta(hours=1)
+            for asset_id, first_hour in first_hours.items()
+        }
+        hourly = hourly.loc[
+            hourly.apply(
+                lambda row: row["timestamp"] != first_origin_times.get(row["asset_id"]),
+                axis=1,
+            )
+        ].copy()
     grouped = hourly.groupby("asset_id", sort=False)
     hourly["target"] = grouped["realized_volatility"].shift(-1)
     hourly["target_timestamp"] = grouped["timestamp"].shift(-1)
