@@ -203,10 +203,14 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
             continue
         if series["forecast_model"].nunique() != 1 or str(series["forecast_model"].iloc[0]) != request.model:
             continue
-        series["timestamp"] = pd.to_datetime(series["timestamp"], errors="coerce")
+        # Persisted portfolio timestamps are explicit UTC instants. Compare
+        # them with UTC-aware boundaries to avoid tz-naive/tz-aware failures.
+        series["timestamp"] = pd.to_datetime(series["timestamp"], errors="coerce", utc=True)
+        start_utc = pd.to_datetime(request.start_timestamp, errors="coerce", utc=True)
+        end_utc = pd.to_datetime(request.end_timestamp, errors="coerce", utc=True)
         series = series.loc[series["timestamp"].between(
-            _normalized_timestamp(request.start_timestamp),
-            _normalized_timestamp(request.end_timestamp),
+            start_utc,
+            end_utc,
             inclusive="both",
         )]
         frames[record["strategy"]] = series.set_index("timestamp")
