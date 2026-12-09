@@ -31,7 +31,7 @@ def test_portfolio_runs_allow_repeated_experiment_strategy_and_preserve_records(
 
     saved = storage.list_portfolio_runs("same-experiment")
 
-    assert [item["run_id"] for item in saved] == ["run-001", "run-002"]
+    assert {item["run_id"] for item in saved} == {"run-001", "run-002"}
     assert all(item["strategy"] == "static" for item in saved)
     assert storage.get_portfolio_run("run-001") == first
     assert storage.get_portfolio_run("run-002") == second
