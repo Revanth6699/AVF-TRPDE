@@ -105,6 +105,7 @@ def _risk_response(
         observation_count=record["observation_count"],
         asset_count=record["asset_count"],
         status=record["status"],
+        request_config=record.get("request_config"),
     )
 
 
@@ -252,9 +253,21 @@ def create_risk_analysis(
         "observation_count": len(risk_points),
         "asset_count": len({point["asset_id"] for point in risk_points}),
         "status": "completed",
+        "request_config": request.model_dump(mode="json"),
     }
     storage.upsert_risk(record)
     return _risk_response(record)
+
+
+@router.get(
+    "",
+    response_model=list[RiskResponse],
+)
+def list_risk_analyses() -> list[RiskResponse]:
+    """List persisted risk analyses, newest first, for page restoration."""
+    records = storage.list_risks()
+    records.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
+    return [_risk_response(record) for record in records]
 
 
 @router.get(
