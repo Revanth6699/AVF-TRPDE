@@ -333,7 +333,6 @@ export default function Risk() {
 
       setRiskResult(response);
       setBacktestResult(null);
-    setRiskEvaluation(null);
       setRiskEvaluation(null);
       setComparisonResult(null);
     } catch (requestError: any) {
@@ -388,7 +387,6 @@ export default function Risk() {
 
       setBacktestError(String(detail));
       setBacktestResult(null);
-    setRiskEvaluation(null);
       setRiskEvaluation(null);
     } finally {
       setBacktesting(false);
