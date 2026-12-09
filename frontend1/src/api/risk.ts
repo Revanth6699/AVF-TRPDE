@@ -26,6 +26,7 @@ export interface RiskResponse {
   observation_count: number;
   asset_count: number;
   status: string;
+  request_config?: RiskRequest | null;
 }
 
 export interface RiskBacktestResult {
@@ -64,6 +65,11 @@ export interface RiskComparisonResponse {
   models: RiskComparisonItem[];
   observation_count: number;
   asset_count: number;
+}
+
+export async function listRiskAnalyses(): Promise<RiskResponse[]> {
+  const response = await apiClient.get<RiskResponse[]>("/risk");
+  return response.data;
 }
 
 export async function createRiskAnalysis(payload: RiskRequest): Promise<RiskResponse> {
