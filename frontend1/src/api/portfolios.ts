@@ -35,6 +35,9 @@ export interface PortfolioResponse {
   status: string;
   return_series: Array<Record<string, unknown>>;
   performance: Record<string, number | null>;
+  run_id?: string | null;
+  created_at?: string | null;
+  configuration?: Record<string, string | number | string[] | null>;
 }
 
 export interface PortfolioComparisonItem {
