@@ -21,8 +21,25 @@ def _normalized_timestamp(value) -> pd.Timestamp:
     if pd.isna(timestamp):
         raise HTTPException(status_code=422, detail="Date boundaries must be valid timestamps.")
     if timestamp.tzinfo is not None:
-        timestamp = timestamp.tz_localize(None)
+        timestamp = timestamp.tz_convert("UTC").tz_localize(None)
     return timestamp
+
+
+def _utc_timestamp_string(value) -> str:
+    timestamp = pd.Timestamp(value)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.tz_localize("UTC")
+    else:
+        timestamp = timestamp.tz_convert("UTC")
+    return timestamp.isoformat().replace("+00:00", "Z")
+
+
+def _timestamp_records(frame: pd.DataFrame) -> list[dict]:
+    records = frame.to_dict(orient="records")
+    for record in records:
+        if "timestamp" in record and record["timestamp"] is not None:
+            record["timestamp"] = _utc_timestamp_string(record["timestamp"])
+    return records
 
 
 def _validate_request(request: PortfolioRequest) -> tuple[pd.Timestamp, pd.Timestamp, list[str]]:
@@ -92,7 +109,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
     if frame["timestamp"].isna().any():
         raise HTTPException(status_code=409, detail="Stored forecast records contain invalid timestamps.")
     if frame["timestamp"].dt.tz is not None:
-        frame["timestamp"] = frame["timestamp"].dt.tz_localize(None)
+        frame["timestamp"] = frame["timestamp"].dt.tz_convert("UTC").dt.tz_localize(None)
     frame["asset_id"] = frame["asset_id"].astype(str).str.strip().str.upper()
     frame = frame.loc[
         frame["asset_id"].isin(assets)
@@ -125,8 +142,10 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
         "experiment_name": request.experiment_name,
         "dataset_name": request.dataset_name,
         "strategy": request.strategy,
-        "positions": execution.positions.to_dict(orient="records"),
-        "return_series": execution.returns.assign(forecast_model=request.model).to_dict(orient="records"),
+        "positions": _timestamp_records(execution.positions),
+        "return_series": _timestamp_records(
+            execution.returns.assign(forecast_model=request.model)
+        ),
         "performance": execution.metrics,
         "observation_count": execution.observation_count,
         "asset_count": execution.asset_count,
@@ -184,10 +203,14 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
             continue
         if series["forecast_model"].nunique() != 1 or str(series["forecast_model"].iloc[0]) != request.model:
             continue
-        series["timestamp"] = pd.to_datetime(series["timestamp"], errors="coerce")
+        # Persisted portfolio timestamps are explicit UTC instants. Compare
+        # them with UTC-aware boundaries to avoid tz-naive/tz-aware failures.
+        series["timestamp"] = pd.to_datetime(series["timestamp"], errors="coerce", utc=True)
+        start_utc = pd.to_datetime(request.start_timestamp, errors="coerce", utc=True)
+        end_utc = pd.to_datetime(request.end_timestamp, errors="coerce", utc=True)
         series = series.loc[series["timestamp"].between(
-            _normalized_timestamp(request.start_timestamp),
-            _normalized_timestamp(request.end_timestamp),
+            start_utc,
+            end_utc,
             inclusive="both",
         )]
         frames[record["strategy"]] = series.set_index("timestamp")
