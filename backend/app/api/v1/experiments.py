@@ -492,7 +492,7 @@ def _checkpoint_identity(experiment: Any, dataset: dict[str, Any]) -> str:
         "experiment_name": experiment.name,
         "dataset_fingerprint": dataset.get("fingerprint"),
         "pipeline_revision": os.getenv("GITHUB_SHA", "local"),
-        "checkpoint_schema": "model-output-v1",
+        "checkpoint_schema": "model-output-v2-frequency-aware",
         "models": list(experiment.models),
         "metrics": list(experiment.metrics),
         "risk_measures": list(experiment.risk_measures),
@@ -697,28 +697,41 @@ def _execute_research(
         parameters,
         observation_count=int(research_dataframe["timestamp"].nunique()),
     )
+    research_frequency = str(data_lineage.get("research_frequency", "daily")).strip().lower()
+    expected_interval_hours = 1.0 if research_frequency == "hourly" else 24.0
+    consecutive_mode = "consecutive_hourly" if research_frequency == "hourly" else "consecutive_daily"
     risk_history_mode = str(parameters.get("risk_history_mode", "sampled")).strip().lower()
-    if risk_history_mode not in {"sampled", "consecutive_daily"}:
-        raise ValueError("risk_history_mode must be 'sampled' or 'consecutive_daily'.")
-    if risk_history_mode == "consecutive_daily" and runner.splitter.step_size != 1:
+    supported_history_modes = {"sampled", "consecutive_daily", "consecutive_hourly"}
+    if risk_history_mode not in supported_history_modes:
         raise ValueError(
-            "consecutive_daily risk history requires step_size=1. "
-            "Set parameters.step_size to 1 and ensure the worker budget can complete the full daily evaluation."
+            "risk_history_mode must be 'sampled', 'consecutive_daily', or 'consecutive_hourly'."
         )
-    if risk_history_mode == "consecutive_daily" and runner.splitter.test_size != 1:
-        raise ValueError("consecutive_daily risk history requires test_size=1.")
-    if risk_history_mode == "consecutive_daily":
+    if risk_history_mode.startswith("consecutive_") and risk_history_mode != consecutive_mode:
+        raise ValueError(
+            f"{risk_history_mode} does not match the resolved {research_frequency} research frequency; "
+            f"use {consecutive_mode} or sampled."
+        )
+    if risk_history_mode.startswith("consecutive_") and runner.splitter.step_size != 1:
+        raise ValueError(
+            f"{risk_history_mode} risk history requires step_size=1. "
+            "Set parameters.step_size to 1; the worker budget may increase substantially."
+        )
+    if risk_history_mode.startswith("consecutive_") and runner.splitter.test_size != 1:
+        raise ValueError(f"{risk_history_mode} risk history requires test_size=1.")
+    if risk_history_mode.startswith("consecutive_"):
         for asset_id, asset_rows in research_dataframe.groupby("asset_id", sort=True):
-            daily_timestamps = pd.to_datetime(
+            ordered_timestamps = pd.to_datetime(
                 asset_rows["timestamp"], errors="coerce"
             ).sort_values().drop_duplicates()
-            gaps_hours = daily_timestamps.diff().dropna().dt.total_seconds().div(3600)
+            gaps_hours = ordered_timestamps.diff().dropna().dt.total_seconds().div(3600)
+            tolerance = 0.05 if research_frequency == "hourly" else 6.0
             if not gaps_hours.empty and not gaps_hours.map(
-                lambda gap: abs(float(gap) - 24.0) <= 6.0
+                lambda gap: abs(float(gap) - expected_interval_hours) <= tolerance
             ).all():
                 raise ValueError(
-                    "consecutive_daily risk history requires complete 24-hour research observations; "
-                    f"asset '{asset_id}' contains missing or irregular daily timestamps."
+                    f"{risk_history_mode} risk history requires consecutive "
+                    f"{expected_interval_hours:g}-hour research observations; "
+                    f"asset '{asset_id}' contains missing or irregular timestamps."
                 )
 
     model_parameters = _build_model_parameters(
@@ -1001,8 +1014,9 @@ def _execute_research(
     )
     evaluation_design = {
         "source_frequency": str(dataset.get("frequency", "unknown")),
-        "research_frequency": "daily",
-        "forecast_horizon": "next_available_day",
+        "research_frequency": research_frequency,
+        "forecast_horizon": "next_hour" if research_frequency == "hourly" else "next_available_day",
+        "realized_variance_method": data_lineage.get("realized_variance_method"),
         "train_size": runner.splitter.train_size,
         "test_size": runner.splitter.test_size,
         "step_size": runner.splitter.step_size,
@@ -1011,8 +1025,10 @@ def _execute_research(
         "median_origin_interval_hours": median_origin_interval_hours,
         "max_origin_interval_hours": max_origin_interval_hours,
         "origin_cadence": (
-            "consecutive_daily"
-            if cadence_gaps_hours and all(abs(gap - 24.0) <= 6.0 for gap in cadence_gaps_hours)
+            "consecutive_hourly"
+            if research_frequency == "hourly" and cadence_gaps_hours and all(abs(gap - 1.0) <= 0.05 for gap in cadence_gaps_hours)
+            else "consecutive_daily"
+            if research_frequency == "daily" and cadence_gaps_hours and all(abs(gap - 24.0) <= 6.0 for gap in cadence_gaps_hours)
             else "sampled_or_irregular"
         ),
         "risk_history_mode_requested": risk_history_mode,
