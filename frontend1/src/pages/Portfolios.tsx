@@ -759,7 +759,7 @@ export default function Portfolios() {
                     <span>VOLATILITY TARGET</span>
                     <input
                       type="number"
-                      min="0.000001"
+                      min="0.01"
                       step="0.01"
                       value={form.volatility_target}
                       onChange={(event) =>
@@ -775,7 +775,7 @@ export default function Portfolios() {
                     <span>MAX POSITION</span>
                     <input
                       type="number"
-                      min="0.000001"
+                      min="0.01"
                       step="0.01"
                       value={form.max_position}
                       onChange={(event) =>
@@ -791,7 +791,7 @@ export default function Portfolios() {
                     <span>MAX TURNOVER</span>
                     <input
                       type="number"
-                      min="0.000001"
+                      min="0.01"
                       step="0.01"
                       value={form.max_turnover}
                       onChange={(event) =>
