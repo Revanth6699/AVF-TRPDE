@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { createRiskAnalysis as postRiskAnalysis, getRiskAnalysis as fetchRiskAnalysis, listRiskAnalyses, backtestRisk as postRiskBacktest, compareRisk as postRiskComparison } from "../api/risk";
+import { createRiskAnalysis as postRiskAnalysis, getRiskAnalysis as fetchRiskAnalysis, listRiskAnalyses, runPersistentRiskBacktest, evaluateRiskForecasts, getSavedRiskResearch, compareRisk as postRiskComparison } from "../api/risk";
 
 type RiskPoint = {
   timestamp: string;
@@ -146,6 +146,9 @@ export default function Risk() {
 
   const [comparisonResult, setComparisonResult] =
     useState<RiskComparisonResponse | null>(null);
+  const [riskEvaluation, setRiskEvaluation] = useState<{ results: Array<Record<string, any>>; interpretation?: Record<string, string> } | null>(null);
+  const [evaluatingRisk, setEvaluatingRisk] = useState(false);
+  const [evaluationError, setEvaluationError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [backtesting, setBacktesting] = useState(false);
@@ -175,16 +178,16 @@ export default function Risk() {
         }
         setRiskResult(latest);
         setShowConfig(false);
+        try {
+          const research = await getSavedRiskResearch(latest.experiment_name, latest.model);
+          if (active && research.backtest) setBacktestResult(research.backtest as RiskBacktestResponse);
+          if (active && research.evaluation) setRiskEvaluation(research.evaluation);
+        } catch {
+          // Existing risk records may predate persisted research diagnostics.
+        }
         if (latest.request_config) {
-          const savedRequest = latest.request_config;
           try {
-            const backtest = await postRiskBacktest(savedRequest);
-            if (active) setBacktestResult(backtest);
-          } catch {
-            // A saved risk record may predate backtest support.
-          }
-          try {
-            const comparison = await postRiskComparison(savedRequest);
+            const comparison = await postRiskComparison(latest.request_config);
             if (active) setComparisonResult(comparison);
           } catch {
             // Comparison requires at least two saved model results.
@@ -264,6 +267,7 @@ export default function Risk() {
     setError(null);
     setRiskResult(null);
     setBacktestResult(null);
+    setRiskEvaluation(null);
     setComparisonResult(null);
 
     if (!request.experiment_name.trim()) {
@@ -329,6 +333,7 @@ export default function Risk() {
 
       setRiskResult(response);
       setBacktestResult(null);
+      setRiskEvaluation(null);
       setComparisonResult(null);
     } catch (requestError: any) {
       const detail =
@@ -371,7 +376,7 @@ export default function Risk() {
     setBacktesting(true);
 
     try {
-      const response = await postRiskBacktest(request);
+      const response = await runPersistentRiskBacktest(request);
 
       setBacktestResult(response);
     } catch (requestError: any) {
@@ -382,8 +387,28 @@ export default function Risk() {
 
       setBacktestError(String(detail));
       setBacktestResult(null);
+      setRiskEvaluation(null);
     } finally {
       setBacktesting(false);
+    }
+  };
+
+  const runRiskEvaluation = async () => {
+    setEvaluationError(null);
+    if (!request.experiment_name.trim() || !request.dataset_name.trim() || !request.assets.length || !request.start_timestamp || !request.end_timestamp) {
+      setEvaluationError("Complete the experiment, dataset, assets and date range first.");
+      return;
+    }
+    setEvaluatingRisk(true);
+    try {
+      const response = await evaluateRiskForecasts(request);
+      setRiskEvaluation(response);
+    } catch (requestError: any) {
+      const detail = requestError?.response?.data?.detail ?? requestError?.message ?? "Risk evaluation failed.";
+      setEvaluationError(String(detail));
+      setRiskEvaluation(null);
+    } finally {
+      setEvaluatingRisk(false);
     }
   };
 
@@ -914,6 +939,38 @@ export default function Risk() {
             </div>
           </div>
         )}
+      </section>
+
+      <section className="risk-research-section">
+        <div className="risk-section-header">
+          <div>
+            <div className="section-kicker">FORECAST QUALITY</div>
+            <h2>Risk evaluation metrics</h2>
+            <p>Proper VaR quantile scores, exception calibration and descriptive ES calibration diagnostics.</p>
+          </div>
+          <button className="secondary-button" type="button" onClick={runRiskEvaluation} disabled={evaluatingRisk}>
+            <BarChart3 size={15} /> {evaluatingRisk ? "Evaluating..." : "Evaluate risk forecasts"}
+          </button>
+        </div>
+        {evaluationError && <div className="risk-alert risk-alert-warning"><AlertCircle size={17} /><div><strong>Evaluation unavailable</strong><span>{evaluationError}</span></div></div>}
+        {riskEvaluation?.results?.length ? (
+          <div className="risk-comparison-table-wrapper">
+            <table className="risk-comparison-table">
+              <thead><tr><th>Asset</th><th>Measure</th><th>Observations</th><th>Expected breaches</th><th>Observed breaches</th><th>Coverage error</th><th>VaR quantile score</th><th>ES calibration error</th></tr></thead>
+              <tbody>{riskEvaluation.results.map((item, index) => (
+                <tr key={item.asset_id + item.measure + index}>
+                  <td>{item.asset_id}</td><td>{item.measure}</td><td>{item.observations}</td>
+                  <td>{formatPercent(item.expected_exception_rate)}</td><td>{formatPercent(item.observed_exception_rate)}</td>
+                  <td>{formatPercent(item.coverage_error)}</td><td>{formatNumber(item.var_quantile_score)}</td>
+                  <td>{formatNumber(item.es_calibration_error)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="risk-empty-strip"><FlaskConical size={19} /><div><strong>No risk evaluation saved</strong><span>Run evaluation to calculate and persist VaR scoring and ES calibration diagnostics.</span></div></div>
+        )}
+        {riskEvaluation?.interpretation && <p className="risk-method-note">{riskEvaluation.interpretation.var_quantile_score} {riskEvaluation.interpretation.es_calibration_error}</p>}
       </section>
 
       {/* =====================================================

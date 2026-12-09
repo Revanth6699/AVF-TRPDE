@@ -14,13 +14,14 @@ import {
   WalletCards,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 
 import {
   createPortfolio,
   getPortfolio,
+  listPortfolios,
   comparePortfolios,
   type PortfolioRequest,
   type PortfolioResponse,
@@ -60,10 +61,9 @@ const EMPTY_FORM: PortfolioRequest = {
   risk_aversion: 3.0,
 };
 
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("en-IN", {
-    maximumFractionDigits: 4,
-  }).format(value);
+function formatNumber(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 }).format(value);
 }
 
 function formatDate(value: string) {
@@ -95,6 +95,22 @@ export default function Portfolios() {
   const [error, setError] = useState("");
   const [comparison, setComparison] = useState<PortfolioComparisonResponse | null>(null);
   const [comparing, setComparing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    listPortfolios()
+      .then((saved) => {
+        if (!active) return;
+        setRecords(saved);
+        if (saved.length > 0) setSelected(saved[0]);
+      })
+      .catch((requestError) => {
+        if (!active) return;
+        const value = requestError as { response?: { data?: { detail?: string } }; message?: string };
+        setError(value.response?.data?.detail || value.message || "Unable to restore saved portfolio results.");
+      });
+    return () => { active = false; };
+  }, []);
 
   const filteredRecords = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -490,6 +506,33 @@ export default function Portfolios() {
                   the backend.
                 </span>
               </div>
+
+              {selected.performance && Object.keys(selected.performance).length > 0 && (
+                <div className="portfolio-position-preview">
+                  <div className="section-kicker">PORTFOLIO EVALUATION</div>
+                  <div className="position-list">
+                    {[
+                      ["Total return", "total_return"],
+                      ["Annualized return", "annualized_return"],
+                      ["Annualized volatility", "annualized_volatility"],
+                      ["Sharpe ratio", "sharpe_ratio"],
+                      ["Sortino ratio", "sortino_ratio"],
+                      ["Maximum drawdown", "max_drawdown"],
+                      ["VaR 95%", "var_95"],
+                      ["VaR 99%", "var_99"],
+                      ["Expected shortfall 95%", "es_95"],
+                      ["Total turnover", "total_turnover"],
+                      ["Transaction costs", "total_transaction_cost"],
+                      ["Net P&L", "net_pnl"],
+                    ].map(([label, key]) => (
+                      <div className="position-row" key={key}>
+                        <span>{label}</span>
+                        <strong>{formatNumber(selected.performance[key] ?? null)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="portfolio-position-preview">
                 <div className="section-kicker">POSITIONS</div>

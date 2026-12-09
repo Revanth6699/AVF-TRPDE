@@ -139,6 +139,14 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
     return _response(record)
 
 
+@router.get("", response_model=list[PortfolioResponse])
+def list_portfolio_analyses() -> list[PortfolioResponse]:
+    """List saved portfolio executions so the workspace can restore after refresh."""
+    records = storage.list_portfolios()
+    records.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
+    return [_response(record) for record in records]
+
+
 @router.get("/{experiment_name}", response_model=PortfolioResponse)
 def get_portfolio_analysis(
     experiment_name: str,
