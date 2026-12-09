@@ -147,7 +147,7 @@ def test_five_minute_input_builds_next_hour_realized_variance() -> None:
 def test_five_minute_hourly_path_rejects_incomplete_hours() -> None:
     source = _five_minute_frame()
     source = source.loc[source["timestamp"] != pd.Timestamp("2024-01-01 02:25:00")]
-    with pytest.raises(DatasetResolutionError, match="incomplete UTC hours"):
+    with pytest.raises(DatasetResolutionError, match="missing or irregular 5-minute intervals"):
         _prepare_hourly_research_dataset(source, source_frequency="5min")
 
 
