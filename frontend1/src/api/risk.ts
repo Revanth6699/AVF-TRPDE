@@ -94,3 +94,58 @@ export async function compareRisk(payload: RiskRequest): Promise<RiskComparisonR
   const response = await apiClient.post<RiskComparisonResponse>("/risk/compare", payload);
   return response.data;
 }
+
+
+export interface RiskEvaluationResult {
+  asset_id: string;
+  model: string;
+  confidence_level: number;
+  measure: string;
+  observations: number;
+  expected_exception_rate: number;
+  observed_exception_rate: number;
+  coverage_error: number;
+  mean_var_loss_forecast: number;
+  mean_realized_loss: number;
+  var_quantile_score: number;
+  exception_count: number;
+  mean_exception_excess_loss: number | null;
+  mean_es_forecast?: number;
+  realized_tail_mean_loss?: number | null;
+  es_calibration_error?: number | null;
+  es_calibration_status?: string;
+}
+
+export interface RiskEvaluationResponse {
+  experiment_name: string;
+  dataset_name: string;
+  model: string;
+  observation_count: number;
+  asset_count: number;
+  results: RiskEvaluationResult[];
+  interpretation: Record<string, string>;
+}
+
+export interface SavedRiskResearch {
+  experiment_name: string;
+  model: string;
+  backtest: RiskBacktestResponse | null;
+  evaluation: RiskEvaluationResponse | null;
+}
+
+export async function runPersistentRiskBacktest(payload: RiskRequest): Promise<RiskBacktestResponse> {
+  const response = await apiClient.post<RiskBacktestResponse>("/risk/research/backtest", payload);
+  return response.data;
+}
+
+export async function evaluateRiskForecasts(payload: RiskRequest): Promise<RiskEvaluationResponse> {
+  const response = await apiClient.post<RiskEvaluationResponse>("/risk/research/evaluate", payload);
+  return response.data;
+}
+
+export async function getSavedRiskResearch(experimentName: string, model: string): Promise<SavedRiskResearch> {
+  const response = await apiClient.get<SavedRiskResearch>(
+    `/risk/research/${encodeURIComponent(experimentName)}/${encodeURIComponent(model)}`,
+  );
+  return response.data;
+}
