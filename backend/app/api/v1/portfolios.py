@@ -227,8 +227,12 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
     ]
     if not records:
         raise HTTPException(status_code=404, detail="No completed portfolio analyses were found.")
+    # Compare the latest immutable run for each strategy, not every historical version.
+    records.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
     frames: dict[str, pd.DataFrame] = {}
     for record in records:
+        if record["strategy"] in frames:
+            continue
         series = pd.DataFrame(record.get("return_series", []))
         if series.empty or not {"timestamp", "net_return", "gross_return", "forecast_model"} <= set(series.columns):
             continue
