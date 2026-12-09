@@ -529,6 +529,9 @@ def _prepare_hourly_research_dataset(
         hourly["return"] = hourly.groupby("asset_id", sort=False)["close"].transform(
             lambda values: np.log(values).diff()
         )
+    # Timestamp each hourly observation at the hour's close, when all OHLCV
+    # and realized-variance inputs for that row are actually observable.
+    hourly["timestamp"] = hourly["timestamp"] + pd.Timedelta(hours=1)
     grouped = hourly.groupby("asset_id", sort=False)
     hourly["target"] = grouped["realized_volatility"].shift(-1)
     hourly["target_timestamp"] = grouped["timestamp"].shift(-1)
