@@ -87,13 +87,22 @@ def test_portfolio_and_stress_api_workflow(tmp_path, monkeypatch) -> None:
     assert result.model == "EWMA"
     assert result.observation_count == 30
     assert result.performance["net_pnl"] is not None
-    assert len(store.list_portfolios("exp-1")) == 1
+    assert len(store.list_portfolio_runs("exp-1")) == 1
+    assert result.run_id
+    assert result.configuration["transaction_cost_rate"] == 0.0004
+    assert result.performance["transaction_cost_rate"] == 0.0004
+    assert result.performance["periods_per_year"] > 0
+
+    # Re-running the same experiment + strategy creates a separate immutable run.
+    repeated = portfolios.create_portfolio_analysis(request)
+    assert repeated.run_id != result.run_id
+    assert len(store.list_portfolio_runs("exp-1")) == 2
 
     buy_and_hold_request = request.model_copy(update={"strategy": "buy_and_hold"})
     buy_and_hold_result = portfolios.create_portfolio_analysis(buy_and_hold_request)
     assert buy_and_hold_result.status == "completed"
     comparison = portfolios.compare_portfolios(request)
-    assert len(comparison.strategies) == 2
+    assert len(comparison.strategies) == 3
     assert {item.model for item in comparison.strategies} == {"EWMA"}
 
     stress_result = stress.run_stress(
