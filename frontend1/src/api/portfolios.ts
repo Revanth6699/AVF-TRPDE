@@ -33,6 +33,8 @@ export interface PortfolioResponse {
   observation_count: number;
   asset_count: number;
   status: string;
+  return_series: Array<Record<string, unknown>>;
+  performance: Record<string, number | null>;
 }
 
 export interface PortfolioComparisonItem {
@@ -93,5 +95,10 @@ export async function comparePortfolios(
     payload,
   );
 
+  return response.data;
+}
+
+export async function listPortfolios(): Promise<PortfolioResponse[]> {
+  const response = await apiClient.get<PortfolioResponse[]>("/portfolios");
   return response.data;
 }
