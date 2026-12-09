@@ -9,6 +9,7 @@ from backend.app.portfolio.constraints import (
     calculate_turnover,
 )
 from backend.app.portfolio.costs import build_cost_analysis
+from backend.app.portfolio.engine import infer_periods_per_year
 from backend.app.portfolio.portfolio import (
     PortfolioError,
     calculate_performance,
@@ -186,3 +187,21 @@ def test_cost_analysis_compounds_gross_and_net_returns() -> None:
     assert result.total_gross_return == pytest.approx(expected_gross)
     assert result.total_net_return == pytest.approx(expected_net)
     assert result.total_transaction_cost == pytest.approx(0.004)
+
+
+
+def test_annualization_frequency_is_inferred_from_observation_spacing() -> None:
+    hourly = pd.date_range("2024-01-01", periods=4, freq="h", tz="UTC")
+    five_minute = pd.date_range("2024-01-01", periods=4, freq="5min", tz="UTC")
+
+    assert infer_periods_per_year(hourly) == 8766
+    assert infer_periods_per_year(five_minute) == 105192
+
+
+def test_annualization_frequency_uses_median_when_timestamps_have_gaps() -> None:
+    timestamps = pd.to_datetime(
+        ["2024-01-01T00:00:00Z", "2024-01-01T01:00:00Z", "2024-01-01T05:00:00Z", "2024-01-01T06:00:00Z"],
+        utc=True,
+    )
+
+    assert infer_periods_per_year(timestamps) == 8766
