@@ -22,6 +22,27 @@ class PortfolioExecution:
 
 
 
+def infer_periods_per_year(timestamps: pd.Series | pd.Index) -> int:
+    """Infer annualization frequency from the median spacing of portfolio observations.
+
+    Market timestamps are treated as instants; irregular gaps do not dominate
+    the estimate because the median positive interval is used.
+    """
+    values = pd.to_datetime(pd.Series(timestamps), utc=True, errors="coerce").dropna()
+    unique = values.drop_duplicates().sort_values()
+    if len(unique) < 2:
+        raise PortfolioExecutionError(
+            "At least two distinct timestamps are required to infer annualization frequency."
+        )
+    intervals = unique.diff().dropna().dt.total_seconds()
+    intervals = intervals[intervals > 0]
+    if intervals.empty:
+        raise PortfolioExecutionError("Could not infer a positive observation interval.")
+    median_seconds = float(intervals.median())
+    seconds_per_year = 365.25 * 24.0 * 60.0 * 60.0
+    return max(1, int(round(seconds_per_year / median_seconds)))
+
+
 def _forecast_covariance(history: pd.DataFrame, forecast_volatility: np.ndarray) -> np.ndarray:
     """Build a positive-semidefinite covariance forecast from prior returns and current vol forecasts."""
     correlation = history.corr().to_numpy(dtype=float)
@@ -261,7 +282,11 @@ def execute_portfolio(
         )
     position_frame = pd.DataFrame(position_rows)
     return_frame = pd.DataFrame(return_rows)
-    performance = calculate_performance(return_frame["net_return"])
+    periods_per_year = infer_periods_per_year(return_frame["timestamp"])
+    performance = calculate_performance(
+        return_frame["net_return"],
+        periods_per_year=periods_per_year,
+    )
     losses = -return_frame["net_return"].to_numpy(dtype=float)
     var95 = float(np.quantile(losses, 0.95))
     var99 = float(np.quantile(losses, 0.99))
@@ -280,6 +305,8 @@ def execute_portfolio(
         "es_95": float(np.mean(tail)),
         "total_turnover": float(return_frame["turnover"].sum()),
         "total_transaction_cost": float(return_frame["transaction_cost"].sum()),
+        "transaction_cost_rate": float(transaction_cost),
+        "periods_per_year": float(periods_per_year),
         "gross_pnl": float(np.prod(1.0 + return_frame["gross_return"]) - 1.0),
         "net_pnl": float(np.prod(1.0 + return_frame["net_return"]) - 1.0),
     }
