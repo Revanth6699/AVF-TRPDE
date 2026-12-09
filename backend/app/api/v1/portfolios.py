@@ -220,7 +220,7 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
     """Compare persisted portfolio return series on their common dates."""
     _, _, requested_assets = _validate_request(request)
     records = [
-        record for record in storage.list_portfolios(request.experiment_name)
+        record for record in (storage.list_portfolios(request.experiment_name) + storage.list_portfolio_runs(request.experiment_name))
         if record["dataset_name"] == request.dataset_name
         and {str(position.get("asset_id", "")).strip().upper() for position in record.get("positions", [])}
         == set(requested_assets)
