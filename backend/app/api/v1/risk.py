@@ -97,6 +97,21 @@ def _risk_response(
     record: dict,
 ) -> RiskResponse:
     """Convert a persistent risk record to the API response."""
+    request_config = record.get("request_config")
+    if not request_config and record.get("risk_points"):
+        points = record["risk_points"]
+        timestamps = [str(point["timestamp"]) for point in points if point.get("timestamp")]
+        assets = sorted({str(point["asset_id"]) for point in points if point.get("asset_id")})
+        if timestamps and assets:
+            request_config = {
+                "experiment_name": record["experiment_name"],
+                "dataset_name": record["dataset_name"],
+                "model": record["model"],
+                "assets": assets,
+                "confidence_levels": [0.95, 0.99],
+                "start_timestamp": min(timestamps),
+                "end_timestamp": max(timestamps),
+            }
     return RiskResponse(
         experiment_name=record["experiment_name"],
         dataset_name=record["dataset_name"],
@@ -105,7 +120,7 @@ def _risk_response(
         observation_count=record["observation_count"],
         asset_count=record["asset_count"],
         status=record["status"],
-        request_config=record.get("request_config"),
+        request_config=request_config,
     )
 
 
