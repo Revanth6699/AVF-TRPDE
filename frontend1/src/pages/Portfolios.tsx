@@ -69,13 +69,33 @@ function formatNumber(value: number | null | undefined) {
 function formatDate(value: string) {
   if (!value) return "—";
 
-  const date = new Date(value);
+  // API timestamps are UTC. Treat legacy naive ISO values as UTC as well.
+  const normalized = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(value) ? value : `${value}Z`;
+  const date = new Date(normalized);
 
+  if (Number.isNaN(date.getTime())) return value;
+
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
+function localTimeZoneLabel() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "your local timezone";
+}
+
+function toUtcIso(localDateTime: string) {
+  const date = new Date(localDateTime);
   if (Number.isNaN(date.getTime())) {
-    return value;
+    throw new Error("Enter valid start and end timestamps.");
   }
-
-  return date.toLocaleString();
+  return date.toISOString();
 }
 
 function statusLabel(status: string) {
@@ -219,6 +239,10 @@ export default function Portfolios() {
         ...form,
         experiment_name: form.experiment_name.trim(),
         dataset_name: form.dataset_name.trim(),
+        // datetime-local values represent the browser's local wall clock.
+        // Send an explicit UTC instant so the API can compare against UTC market data.
+        start_timestamp: toUtcIso(form.start_timestamp),
+        end_timestamp: toUtcIso(form.end_timestamp),
       };
       const created = await createPortfolio(payload);
       const response = await getPortfolio(created.experiment_name, created.strategy);
@@ -252,6 +276,8 @@ export default function Portfolios() {
         ...form,
         experiment_name: form.experiment_name.trim(),
         dataset_name: form.dataset_name.trim(),
+        start_timestamp: toUtcIso(form.start_timestamp),
+        end_timestamp: toUtcIso(form.end_timestamp),
       });
       setComparison(result);
       setIsModalOpen(false);
@@ -747,6 +773,10 @@ export default function Portfolios() {
                     />
                   </label>
                 </div>
+                <p className="portfolio-timezone-note">
+                  Times are entered in {localTimeZoneLabel()} and converted to UTC for market-data matching.
+                  Saved position timestamps are displayed in this local timezone.
+                </p>
 
                 <div className="configuration-divider">
                   <div className="section-kicker">
