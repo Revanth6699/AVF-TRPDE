@@ -14,6 +14,7 @@ from backend.app.api.v1.datasets import router as datasets_router
 from backend.app.api.v1.experiments import router as experiments_router
 from backend.app.api.v1.forecasts import router as forecasts_router
 from backend.app.api.v1.risk import router as risk_router
+from backend.app.api.v1.risk_research import router as risk_research_router
 from backend.app.api.v1.portfolios import router as portfolios_router
 from backend.app.api.v1.reports import router as reports_router
 from backend.app.api.v1.stress import router as stress_router
@@ -59,6 +60,7 @@ app.include_router(datasets_router)
 app.include_router(experiments_router)
 app.include_router(forecasts_router)
 app.include_router(risk_router)
+app.include_router(risk_research_router)
 app.include_router(portfolios_router)
 app.include_router(reports_router)
 app.include_router(stress_router)
