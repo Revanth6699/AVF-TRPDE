@@ -9,7 +9,7 @@ from backend.app.portfolio.constraints import (
     calculate_turnover,
 )
 from backend.app.portfolio.costs import build_cost_analysis
-from backend.app.portfolio.engine import infer_periods_per_year
+from backend.app.portfolio.engine import execute_portfolio, infer_periods_per_year
 from backend.app.portfolio.portfolio import (
     PortfolioError,
     calculate_performance,
@@ -205,3 +205,28 @@ def test_annualization_frequency_uses_median_when_timestamps_have_gaps() -> None
     )
 
     assert infer_periods_per_year(timestamps) == 8766
+
+
+
+def test_static_portfolio_applies_entered_transaction_cost_rate_once_on_initial_deployment() -> None:
+    forecasts = pd.DataFrame(
+        {
+            "timestamp": pd.date_range("2024-01-01", periods=3, freq="h", tz="UTC"),
+            "asset_id": ["BTCUSDT"] * 3,
+            "actual_return": [0.01, -0.02, 0.015],
+            "predicted_volatility": [0.01, 0.01, 0.01],
+        }
+    )
+
+    result = execute_portfolio(
+        forecasts,
+        strategy="static",
+        volatility_target=0.10,
+        max_position=1.0,
+        max_turnover=1.0,
+        transaction_cost=0.001,
+    )
+
+    assert result.metrics["total_turnover"] == pytest.approx(1.0)
+    assert result.metrics["total_transaction_cost"] == pytest.approx(0.001)
+    assert result.metrics["transaction_cost_rate"] == pytest.approx(0.001)
