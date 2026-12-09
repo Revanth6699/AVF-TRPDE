@@ -14,9 +14,9 @@ import {
   Target,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { createRiskAnalysis as postRiskAnalysis, getRiskAnalysis as fetchRiskAnalysis, backtestRisk as postRiskBacktest, compareRisk as postRiskComparison } from "../api/risk";
+import { createRiskAnalysis as postRiskAnalysis, getRiskAnalysis as fetchRiskAnalysis, listRiskAnalyses, backtestRisk as postRiskBacktest, compareRisk as postRiskComparison } from "../api/risk";
 
 type RiskPoint = {
   timestamp: string;
@@ -34,6 +34,7 @@ type RiskResponse = {
   observation_count: number;
   asset_count: number;
   status: string;
+  request_config?: RiskRequest | null;
 };
 
 type RiskBacktestResult = {
@@ -159,6 +160,43 @@ export default function Risk() {
   const [showConfig, setShowConfig] = useState(false);
 
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const restoreLatestAnalysis = async () => {
+      try {
+        const saved = await listRiskAnalyses();
+        if (!active || saved.length === 0) return;
+        const latest = saved[0];
+        if (latest.request_config) {
+          setRequest(latest.request_config);
+        } else {
+          setRequest((current) => ({ ...current, experiment_name: latest.experiment_name, dataset_name: latest.dataset_name, model: latest.model }));
+        }
+        setRiskResult(latest);
+        setShowConfig(false);
+        if (latest.request_config) {
+          const savedRequest = latest.request_config;
+          try {
+            const backtest = await postRiskBacktest(savedRequest);
+            if (active) setBacktestResult(backtest);
+          } catch {
+            // A saved risk record may predate backtest support.
+          }
+          try {
+            const comparison = await postRiskComparison(savedRequest);
+            if (active) setComparisonResult(comparison);
+          } catch {
+            // Comparison requires at least two saved model results.
+          }
+        }
+      } catch {
+        // Leave the empty state intact if the saved-analysis lookup is unavailable.
+      }
+    };
+    void restoreLatestAnalysis();
+    return () => { active = false; };
+  }, []);
 
   const filteredRiskPoints = useMemo(() => {
     if (!riskResult?.risk_points) {

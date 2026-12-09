@@ -52,6 +52,7 @@ class RiskResponse(BaseModel):
     observation_count: int = Field(ge=0)
     asset_count: int = Field(ge=0)
     status: str
+    request_config: dict | None = None
 
 
 class RiskBacktestResult(BaseModel):
