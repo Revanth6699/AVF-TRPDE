@@ -226,6 +226,11 @@ export default function Portfolios() {
       return;
     }
 
+    if (form.strategy === "mean_variance" && form.assets.length < 2) {
+      setError("Mean Variance requires at least two assets with persisted forecasts.");
+      return;
+    }
+
     if (form.strategy === "mean_variance" && (!Number.isFinite(form.risk_aversion) || form.risk_aversion < 0.01 || form.risk_aversion > 0.11 || Math.round(form.risk_aversion * 100) !== form.risk_aversion * 100)) {
       setError("Risk aversion must be between 0.01 and 0.11 in increments of 0.01.");
       return;
@@ -548,6 +553,18 @@ export default function Portfolios() {
                   the backend.
                 </span>
               </div>
+              {selected.strategy === "mean_variance" && selected.asset_count < 2 && (
+                <div className="form-error">
+                  This saved run used one asset. Its 100% allocation is forced by the fully-invested
+                  constraint; it does not demonstrate multi-asset optimization.
+                </div>
+              )}
+              {Number(selected.performance?.warmup_date_count ?? 0) > 0 && (
+                <div className="context-note">
+                  {selected.performance.warmup_date_count} initial dates were excluded while building
+                  strictly prior covariance history. This warm-up avoids look-ahead.
+                </div>
+              )}
 
               {selected.performance && Object.keys(selected.performance).length > 0 && (
                 <div className="portfolio-position-preview">
