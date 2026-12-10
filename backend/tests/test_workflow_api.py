@@ -102,7 +102,10 @@ def test_portfolio_and_stress_api_workflow(tmp_path, monkeypatch) -> None:
     buy_and_hold_result = portfolios.create_portfolio_analysis(buy_and_hold_request)
     assert buy_and_hold_result.status == "completed"
     comparison = portfolios.compare_portfolios(request)
-    assert len(comparison.strategies) == 3
+    # Two distinct strategies are compared; the two static runs are versions
+    # of one strategy, so only the latest static run should be included.
+    assert len(comparison.strategies) == 2
+    assert {item.strategy for item in comparison.strategies} == {"static", "buy_and_hold"}
     assert {item.model for item in comparison.strategies} == {"EWMA"}
 
     stress_result = stress.run_stress(
