@@ -46,6 +46,12 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
     """Build, execute, analyze, and persist stress scenarios for a completed portfolio."""
     portfolio = storage.get_portfolio(request.experiment_name, request.strategy)
     if portfolio is None:
+        versioned = [
+            item for item in storage.list_portfolio_runs(request.experiment_name)
+            if item.get("strategy") == request.strategy
+        ]
+        portfolio = versioned[0] if versioned else None
+    if portfolio is None:
         raise HTTPException(
             status_code=404,
             detail="Completed portfolio not found. Execute POST /portfolios first.",

@@ -176,6 +176,18 @@ class DuckDBStorage:
 
                 connection.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS portfolio_runs (
+                        run_id VARCHAR PRIMARY KEY,
+                        experiment_name VARCHAR NOT NULL,
+                        strategy VARCHAR NOT NULL,
+                        record VARCHAR NOT NULL,
+                        created_at VARCHAR NOT NULL
+                    )
+                    """
+                )
+
+                connection.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS stress_results (
                         experiment_name VARCHAR NOT NULL,
                         strategy VARCHAR NOT NULL,
@@ -990,6 +1002,42 @@ class DuckDBStorage:
         finally:
             connection.close()
 
+    def save_portfolio_run(self, record: dict[str, Any]) -> None:
+        """Persist an immutable, uniquely identified portfolio execution."""
+        run_id = str(record.get("run_id", "")).strip()
+        if not run_id:
+            raise StorageError("Portfolio run_id is required.")
+        with self._write_lock:
+            connection = self._connect()
+            try:
+                connection.execute(
+                    "INSERT INTO portfolio_runs (run_id, experiment_name, strategy, record, created_at) VALUES (?, ?, ?, ?, ?)",
+                    [run_id, record["experiment_name"], record["strategy"], self._json_dump(record), record.get("created_at", self._timestamp())],
+                )
+            except duckdb.ConstraintException as exc:
+                raise RecordExistsError(f"Portfolio run '{run_id}' already exists.") from exc
+            finally:
+                connection.close()
+
+    def get_portfolio_run(self, run_id: str) -> dict[str, Any] | None:
+        connection = self._connect()
+        try:
+            row = connection.execute("SELECT record FROM portfolio_runs WHERE run_id = ?", [run_id]).fetchone()
+            return self._json_load(row[0]) if row else None
+        finally:
+            connection.close()
+
+    def list_portfolio_runs(self, experiment_name: str | None = None) -> list[dict[str, Any]]:
+        connection = self._connect()
+        try:
+            if experiment_name is None:
+                rows = connection.execute("SELECT record FROM portfolio_runs ORDER BY created_at DESC").fetchall()
+            else:
+                rows = connection.execute("SELECT record FROM portfolio_runs WHERE experiment_name = ? ORDER BY created_at DESC", [experiment_name]).fetchall()
+            return [self._json_load(row[0]) for row in rows]
+        finally:
+            connection.close()
+
     def save_stress_result(self, record: dict[str, Any]) -> None:
         with self._write_lock:
             connection = self._connect()
@@ -1324,7 +1372,7 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         # Supabase is authoritative. Clear every persisted cache table before restoring it.
         con = self._connect()
         try:
-            for table in ("datasets", "experiments", "forecasts", "risk_results", "portfolio_results", "stress_results", "reports"):
+            for table in ("datasets", "experiments", "forecasts", "risk_results", "portfolio_results", "portfolio_runs", "stress_results", "reports"):
                 con.execute(f"DELETE FROM {table}")
         finally:
             con.close()
@@ -1352,7 +1400,7 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         restore_methods = {
             "forecast": super().save_forecast,
             "risk": super().save_risk,
-            "portfolio": super().save_portfolio,
+            "portfolio": lambda record: super(SupabaseDuckDBStorage, self).save_portfolio_run(record) if record.get("run_id") else super(SupabaseDuckDBStorage, self).save_portfolio(record),
             "stress": super().save_stress_result,
         }
         for item in results:
@@ -1478,6 +1526,10 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def save_portfolio(self, record: dict[str, Any]) -> None:
         self._persist_result("portfolio", record, "strategy")
         super().save_portfolio(record)
+
+    def save_portfolio_run(self, record: dict[str, Any]) -> None:
+        self._persist_result("portfolio", record, "run_id")
+        super().save_portfolio_run(record)
 
     def save_stress_result(self, record: dict[str, Any]) -> None:
         self._persist_result("stress", record, "strategy")

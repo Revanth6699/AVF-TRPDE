@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import pandas as pd
+from uuid import uuid4
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, status
 
 from backend.app.portfolio.engine import PortfolioExecutionError, execute_portfolio
@@ -72,6 +74,9 @@ def _response(record: dict) -> PortfolioResponse:
         observation_count=record["observation_count"],
         asset_count=record["asset_count"],
         status=record["status"],
+        run_id=record.get("run_id"),
+        created_at=record.get("created_at"),
+        configuration=record.get("configuration", {}),
     )
 
 
@@ -138,7 +143,25 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
     except (PortfolioExecutionError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    run_id = str(uuid4())
+    created_at = datetime.now(timezone.utc).isoformat()
+    periods_per_year = execution.metrics.get("periods_per_year")
     record = {
+        "run_id": run_id,
+        "created_at": created_at,
+        "configuration": {
+            "model": request.model,
+            "assets": assets,
+            "start_timestamp": _utc_timestamp_string(start),
+            "end_timestamp": _utc_timestamp_string(end),
+            "volatility_target": request.volatility_target,
+            "max_position": request.max_position,
+            "max_turnover": request.max_turnover,
+            "transaction_cost_rate": request.transaction_cost,
+            "covariance_window": request.covariance_window,
+            "risk_aversion": request.risk_aversion,
+            "periods_per_year": periods_per_year,
+        },
         "experiment_name": request.experiment_name,
         "dataset_name": request.dataset_name,
         "strategy": request.strategy,
@@ -152,7 +175,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
         "status": "completed",
     }
     try:
-        storage.save_portfolio(record)
+        storage.save_portfolio_run(record)
     except RecordExistsError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _response(record)
@@ -161,9 +184,17 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
 @router.get("", response_model=list[PortfolioResponse])
 def list_portfolio_analyses() -> list[PortfolioResponse]:
     """List saved portfolio executions so the workspace can restore after refresh."""
-    records = storage.list_portfolios()
+    records = storage.list_portfolios() + storage.list_portfolio_runs()
     records.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
     return [_response(record) for record in records]
+
+
+@router.get("/runs/{run_id}", response_model=PortfolioResponse)
+def get_portfolio_run(run_id: str) -> PortfolioResponse:
+    record = storage.get_portfolio_run(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Portfolio run was not found.")
+    return _response(record)
 
 
 @router.get("/{experiment_name}", response_model=PortfolioResponse)
@@ -189,15 +220,19 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
     """Compare persisted portfolio return series on their common dates."""
     _, _, requested_assets = _validate_request(request)
     records = [
-        record for record in storage.list_portfolios(request.experiment_name)
+        record for record in (storage.list_portfolios(request.experiment_name) + storage.list_portfolio_runs(request.experiment_name))
         if record["dataset_name"] == request.dataset_name
         and {str(position.get("asset_id", "")).strip().upper() for position in record.get("positions", [])}
         == set(requested_assets)
     ]
     if not records:
         raise HTTPException(status_code=404, detail="No completed portfolio analyses were found.")
+    # Compare the latest immutable run for each strategy, not every historical version.
+    records.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
     frames: dict[str, pd.DataFrame] = {}
     for record in records:
+        if record["strategy"] in frames:
+            continue
         series = pd.DataFrame(record.get("return_series", []))
         if series.empty or not {"timestamp", "net_return", "gross_return", "forecast_model"} <= set(series.columns):
             continue

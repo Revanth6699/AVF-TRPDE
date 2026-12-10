@@ -55,6 +55,9 @@ class PortfolioResponse(BaseModel):
     asset_count: int = Field(ge=0)
 
     status: str
+    run_id: str | None = None
+    created_at: datetime | None = None
+    configuration: dict = Field(default_factory=dict)
 
 
 class PortfolioMetric(BaseModel):

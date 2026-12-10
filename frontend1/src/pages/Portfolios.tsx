@@ -20,7 +20,6 @@ import type { FormEvent } from "react";
 
 import {
   createPortfolio,
-  getPortfolio,
   listPortfolios,
   comparePortfolios,
   type PortfolioRequest,
@@ -244,21 +243,14 @@ export default function Portfolios() {
         start_timestamp: toUtcIso(form.start_timestamp),
         end_timestamp: toUtcIso(form.end_timestamp),
       };
-      const created = await createPortfolio(payload);
-      const response = await getPortfolio(created.experiment_name, created.strategy);
+      const response = await createPortfolio(payload);
 
-      setRecords((current) => [response, ...current.filter((item) =>
-        !(item.experiment_name === response.experiment_name && item.strategy === response.strategy),
-      )]);
+      setRecords((current) => [response, ...current]);
       setSelected(response);
       setIsModalOpen(false);
     } catch (requestError) {
-      const message =
-        requestError instanceof Error
-          ? requestError.message
-          : "Unable to create portfolio analysis.";
-
-      setError(message);
+      const value = requestError as { response?: { data?: { detail?: string } }; message?: string };
+      setError(value.response?.data?.detail || value.message || "Unable to create portfolio analysis.");
     } finally {
       setLoading(false);
     }
@@ -440,12 +432,14 @@ export default function Portfolios() {
               {filteredRecords.map((record) => (
                 <button
                   className={`portfolio-record ${
-                    selected?.experiment_name === record.experiment_name &&
-                    selected?.strategy === record.strategy
+                    (selected?.run_id && record.run_id
+                      ? selected.run_id === record.run_id
+                      : selected?.experiment_name === record.experiment_name &&
+                        selected?.strategy === record.strategy)
                       ? "portfolio-record-selected"
                       : ""
                   }`}
-                  key={`${record.experiment_name}-${record.strategy}`}
+                  key={record.run_id || `${record.experiment_name}-${record.strategy}`}
                   type="button"
                   onClick={() => setSelected(record)}
                 >
@@ -523,6 +517,10 @@ export default function Portfolios() {
                   label="Status"
                   value={statusLabel(selected.status)}
                 />
+                <ContextRow label="Run ID" value={selected.run_id || "Legacy saved run"} />
+                <ContextRow label="Created" value={selected.created_at ? formatDate(selected.created_at) : "Legacy record"} />
+                <ContextRow label="Transaction cost rate" value={selected.configuration?.transaction_cost_rate !== undefined ? String(selected.configuration.transaction_cost_rate) : "Not recorded"} />
+                <ContextRow label="Annualization periods/year" value={selected.configuration?.periods_per_year !== undefined ? String(selected.configuration.periods_per_year) : String(selected.performance?.periods_per_year ?? "Not recorded")} />
               </div>
 
               <div className="context-note">
@@ -551,6 +549,7 @@ export default function Portfolios() {
                       ["Transaction costs", "total_transaction_cost"],
                       ["Transaction cost rate", "transaction_cost_rate"],
                       ["Annualization periods/year", "periods_per_year"],
+                      ["Gross P&L", "gross_pnl"],
                       ["Net P&L", "net_pnl"],
                     ].map(([label, key]) => (
                       <div className="position-row" key={key}>
