@@ -553,6 +553,14 @@ export default function Portfolios() {
                   the backend.
                 </span>
               </div>
+              {selected.strategy === "risk_targeted" &&
+                selected.performance?.mean_forecasted_annualized_volatility === undefined && (
+                  <div className="form-error">
+                    This is a legacy Risk Targeted run created before the annualized-frequency correction.
+                    Its saved weights do not validate the configured annualized volatility target. Create
+                    a new run after this fix is deployed.
+                  </div>
+                )}
               {selected.strategy === "mean_variance" && selected.asset_count < 2 && (
                 <div className="form-error">
                   This saved run used one asset. Its 100% allocation is forced by the fully-invested
