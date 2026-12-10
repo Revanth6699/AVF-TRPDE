@@ -530,6 +530,15 @@ export default function Portfolios() {
                 <ContextRow label="Created" value={selected.created_at ? formatDate(selected.created_at) : "Legacy record"} />
                 <ContextRow label="Transaction cost rate" value={selected.configuration?.transaction_cost_rate !== undefined ? String(selected.configuration.transaction_cost_rate) : "Not recorded"} />
                 <ContextRow label="Annualization periods/year" value={selected.configuration?.periods_per_year !== undefined ? String(selected.configuration.periods_per_year) : String(selected.performance?.periods_per_year ?? "Not recorded")} />
+                {selected.performance?.input_date_count !== undefined && (
+                  <ContextRow label="Input dates" value={String(selected.performance.input_date_count)} />
+                )}
+                {selected.performance?.warmup_date_count !== undefined && (
+                  <ContextRow label="Warm-up dates excluded" value={String(selected.performance.warmup_date_count)} />
+                )}
+                {selected.performance?.executed_date_count !== undefined && (
+                  <ContextRow label="Executed dates" value={String(selected.performance.executed_date_count)} />
+                )}
               </div>
 
               <div className="context-note">
@@ -548,6 +557,8 @@ export default function Portfolios() {
                       ["Total return", "total_return"],
                       ["Annualized return", "annualized_return"],
                       ["Annualized volatility", "annualized_volatility"],
+                      ["Annualized forecast volatility", "mean_forecasted_annualized_volatility"],
+                      ["Annualized volatility target", "volatility_target_annualized"],
                       ["Sharpe ratio", "sharpe_ratio"],
                       ["Sortino ratio", "sortino_ratio"],
                       ["Maximum drawdown", "max_drawdown"],
@@ -796,7 +807,7 @@ export default function Portfolios() {
 
                 <div className="form-grid form-grid-four">
                   <label className="form-field">
-                    <span>VOLATILITY TARGET</span>
+                    <span>ANNUALIZED VOLATILITY TARGET</span>
                     <input
                       type="number"
                       min="0.01"
@@ -809,6 +820,7 @@ export default function Portfolios() {
                         }))
                       }
                     />
+                    <small>Enter an annualized decimal target (0.10 = 10%). The backend converts it to the dataset's observation frequency.</small>
                   </label>
 
                   <label className="form-field">
@@ -858,7 +870,13 @@ export default function Portfolios() {
                       }
                     />
                   </label>
-                  {form.strategy === "mean_variance" && (
+                  {form.strategy === "mean_variance" && form.assets.length < 2 && (
+                  <div className="form-error">
+                    Mean Variance requires at least two assets. Add another asset with persisted forecasts;
+                    a one-asset universe is always 100% invested in that asset.
+                  </div>
+                )}
+                {form.strategy === "mean_variance" && (
                     <label className="form-field">
                       <span>RISK AVERSION (GAMMA)</span>
                       <input
@@ -904,7 +922,7 @@ export default function Portfolios() {
                 <button
                   className="primary-button"
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || (form.strategy === "mean_variance" && form.assets.length < 2)}
                 >
                   <Play size={15} />
                   {loading ? "Registering..." : "Create portfolio analysis"}
