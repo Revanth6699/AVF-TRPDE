@@ -170,6 +170,13 @@ def execute_portfolio(
 
     assets = sorted(frame["asset_id"].unique().tolist())
     dates = sorted(frame["timestamp"].unique().tolist())
+    periods_per_year = infer_periods_per_year(pd.Series(dates))
+    periodic_volatility_target = volatility_target / np.sqrt(periods_per_year)
+    if strategy == "mean_variance" and len(assets) < 2:
+        raise PortfolioExecutionError(
+            "Mean Variance requires at least two assets. With one asset, the fully-invested "
+            "long-only constraint forces a 100% allocation and risk aversion cannot change it."
+        )
     expected = {(date, asset) for date in dates for asset in assets}
     observed = set(zip(frame["timestamp"], frame["asset_id"], strict=True))
     if observed != expected:
@@ -211,7 +218,10 @@ def execute_portfolio(
                     raise PortfolioExecutionError(
                         f"Portfolio risk estimate is not positive at {timestamp}."
                     )
-                proposed = base * (volatility_target / estimated_risk)
+                # Forecast volatility is measured per observation (hourly, 5-minute, etc.),
+                # while the user-facing target is annualized. Convert the target to the
+                # same observation frequency before calculating the exposure scale.
+                proposed = base * (periodic_volatility_target / estimated_risk)
             else:
                 expected_returns = history.mean(axis=0).reindex(assets).to_numpy(dtype=float)
                 proposed = _mean_variance_weights(
@@ -263,6 +273,11 @@ def execute_portfolio(
                     if strategy in {"risk_targeted", "mean_variance"}
                     else None
                 ),
+                "predicted_annualized_volatility": (
+                    float(np.sqrt(max(proposed @ covariance @ proposed, 0.0)) * np.sqrt(periods_per_year))
+                    if strategy in {"risk_targeted", "mean_variance"}
+                    else None
+                ),
             }
         )
 
@@ -282,7 +297,6 @@ def execute_portfolio(
         )
     position_frame = pd.DataFrame(position_rows)
     return_frame = pd.DataFrame(return_rows)
-    periods_per_year = infer_periods_per_year(return_frame["timestamp"])
     performance = calculate_performance(
         return_frame["net_return"],
         periods_per_year=periods_per_year,
@@ -307,6 +321,20 @@ def execute_portfolio(
         "total_transaction_cost": float(return_frame["transaction_cost"].sum()),
         "transaction_cost_rate": float(transaction_cost),
         "periods_per_year": float(periods_per_year),
+        "volatility_target_annualized": float(volatility_target),
+        "volatility_target_per_period": float(periodic_volatility_target),
+        "input_date_count": float(len(dates)),
+        "warmup_date_count": float(
+            len(dates) - len(return_frame)
+            if strategy in {"risk_targeted", "mean_variance"}
+            else 0
+        ),
+        "executed_date_count": float(len(return_frame)),
+        "mean_forecasted_annualized_volatility": (
+            float(return_frame["predicted_annualized_volatility"].mean())
+            if strategy in {"risk_targeted", "mean_variance"}
+            else None
+        ),
         "gross_pnl": float(np.prod(1.0 + return_frame["gross_return"]) - 1.0),
         "net_pnl": float(np.prod(1.0 + return_frame["net_return"]) - 1.0),
     }
