@@ -230,3 +230,70 @@ def test_static_portfolio_applies_entered_transaction_cost_rate_once_on_initial_
     assert result.metrics["total_turnover"] == pytest.approx(1.0)
     assert result.metrics["total_transaction_cost"] == pytest.approx(0.001)
     assert result.metrics["transaction_cost_rate"] == pytest.approx(0.001)
+
+
+
+@pytest.mark.parametrize(
+    ("frequency", "expected_periods"),
+    [("h", 8766), ("5min", 105192)],
+)
+def test_risk_targeted_uses_annualized_target_at_observation_frequency(
+    frequency: str,
+    expected_periods: int,
+) -> None:
+    timestamps = pd.date_range("2024-01-01", periods=25, freq=frequency, tz="UTC")
+    forecasts = pd.DataFrame(
+        {
+            "timestamp": timestamps,
+            "asset_id": ["BTCUSDT"] * len(timestamps),
+            "actual_return": [0.001 if index % 2 == 0 else -0.001 for index in range(len(timestamps))],
+            "predicted_volatility": [0.01] * len(timestamps),
+        }
+    )
+
+    result = execute_portfolio(
+        forecasts,
+        strategy="risk_targeted",
+        volatility_target=0.10,
+        max_position=1.0,
+        max_turnover=1.0,
+        transaction_cost=0.0,
+        covariance_window=20,
+    )
+
+    expected_weight = (0.10 / np.sqrt(expected_periods)) / 0.01
+    assert result.observation_count == 5
+    assert result.positions["weight"].to_numpy() == pytest.approx(
+        np.full(5, expected_weight)
+    )
+    assert result.returns["predicted_annualized_volatility"].to_numpy() == pytest.approx(
+        np.full(5, 0.10)
+    )
+    assert result.metrics["volatility_target_annualized"] == pytest.approx(0.10)
+    assert result.metrics["input_date_count"] == 25
+    assert result.metrics["warmup_date_count"] == 20
+    assert result.metrics["executed_date_count"] == 5
+
+
+def test_mean_variance_rejects_single_asset_universe() -> None:
+    timestamps = pd.date_range("2024-01-01", periods=25, freq="h", tz="UTC")
+    forecasts = pd.DataFrame(
+        {
+            "timestamp": timestamps,
+            "asset_id": ["BTCUSDT"] * len(timestamps),
+            "actual_return": [0.001 if index % 2 == 0 else -0.001 for index in range(len(timestamps))],
+            "predicted_volatility": [0.01] * len(timestamps),
+        }
+    )
+
+    with pytest.raises(ValueError, match="Mean Variance requires at least two assets"):
+        execute_portfolio(
+            forecasts,
+            strategy="mean_variance",
+            volatility_target=0.10,
+            max_position=1.0,
+            max_turnover=1.0,
+            transaction_cost=0.0,
+            covariance_window=20,
+            risk_aversion=0.06,
+        )
