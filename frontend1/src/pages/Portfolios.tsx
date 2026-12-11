@@ -514,6 +514,12 @@ export default function Portfolios() {
 
           {selected ? (
             <>
+              <div className="portfolio-delete-action">
+                <button type="button" className="portfolio-delete-button" onClick={() => void handleDeleteSelected()} disabled={deleting}>
+                  <Trash2 size={15} /> {deleting ? "Deleting portfolio…" : "Delete selected portfolio"}
+                </button>
+              </div>
+
               <div className="context-rows">
                 <ContextRow
                   label="Experiment"
@@ -557,12 +563,6 @@ export default function Portfolios() {
                 {selected.performance?.executed_date_count !== undefined && (
                   <ContextRow label="Executed dates" value={String(selected.performance.executed_date_count)} />
                 )}
-              </div>
-
-              <div className="portfolio-delete-action">
-                <button type="button" className="table-action" onClick={() => void handleDeleteSelected()} disabled={deleting}>
-                  <Trash2 size={14} /> {deleting ? "Deleting…" : "Delete this portfolio record"}
-                </button>
               </div>
 
               <div className="context-note">
