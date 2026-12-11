@@ -231,11 +231,6 @@ export default function Portfolios() {
       return;
     }
 
-    if (form.strategy === "mean_variance" && (!Number.isFinite(form.risk_aversion) || form.risk_aversion < 0.01 || form.risk_aversion > 0.11 || Math.round(form.risk_aversion * 100) !== form.risk_aversion * 100)) {
-      setError("Risk aversion must be between 0.01 and 0.11 in increments of 0.01.");
-      return;
-    }
-
     if (!form.start_timestamp || !form.end_timestamp) {
       setError("Start and end timestamps are required.");
       return;
@@ -910,26 +905,6 @@ export default function Portfolios() {
                     a one-asset universe is always 100% invested in that asset.
                   </div>
                 )}
-                {form.strategy === "mean_variance" && (
-                    <label className="form-field">
-                      <span>RISK AVERSION (GAMMA)</span>
-                      <input
-                        type="number"
-                        min="0.01"
-                        max="0.11"
-                        step="0.01"
-                        required
-                        value={form.risk_aversion}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            risk_aversion: Number(event.target.value),
-                          }))
-                        }
-                      />
-                      <small>Allowed range: 0.01–0.11 (step 0.01).</small>
-                    </label>
-                  )}
                 </div>
 
                 {error && (
