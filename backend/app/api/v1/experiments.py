@@ -1622,6 +1622,22 @@ def get_experiment_predictions(experiment_name: str) -> dict[str, Any]:
     }
 
 
+@router.delete("/{experiment_name}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_experiment(experiment_name: str) -> None:
+    """Delete an experiment and its dependent research results."""
+    record = storage.get_experiment(experiment_name)
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Experiment was not found.")
+    try:
+        active_job = get_active_job(experiment_name)
+    except DurableQueueError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Unable to verify worker state; deletion was not performed.") from exc
+    if active_job is not None or str(record.get("status", "")).lower() in {"queued", "running", "cancelling"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Stop the experiment and wait for the worker to finish before deleting it.")
+    storage.delete_experiment(experiment_name)
+    return None
+
+
 @router.get(
     "/{experiment_name}",
     response_model=ExperimentResponse,

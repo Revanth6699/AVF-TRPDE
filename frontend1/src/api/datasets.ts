@@ -69,3 +69,7 @@ export async function getDatasetQualityReport(name: string): Promise<DatasetQual
   const response = await apiClient.get<DatasetQualityReport>("/datasets/" + encodeURIComponent(name) + "/quality");
   return response.data;
 }
+
+export async function deleteDataset(name: string): Promise<void> {
+  await apiClient.delete("/datasets/" + encodeURIComponent(name));
+}

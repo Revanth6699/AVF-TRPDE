@@ -435,3 +435,21 @@ def list_datasets() -> DatasetListResponse:
         datasets=datasets,
         count=len(datasets),
     )
+
+@router.delete("/{dataset_name}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_dataset(dataset_name: str) -> None:
+    """Delete a dataset registration and its stored file when it is no longer shared."""
+    record = storage.get_dataset(dataset_name)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Dataset was not found.")
+    linked = [
+        item["name"] for item in storage.list_experiments()
+        if item.get("parameters", {}).get("dataset_name") == dataset_name
+        or item.get("execution_result", {}).get("dataset_name") == dataset_name
+    ]
+    if linked:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Delete the linked experiments first.", "experiments": linked},
+        )
+    storage.delete_dataset(dataset_name)

@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Search,
   AlertCircle,
+  Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -14,6 +15,7 @@ import {
   getDatasetQualityReport,
   validateDataset,
   uploadDataset,
+  deleteDataset,
 } from "../api/datasets";
 import type {
   DatasetListItem,
@@ -48,6 +50,7 @@ export default function Datasets() {
   const [uploadMessage, setUploadMessage] = useState("");
   const [qualityReport, setQualityReport] = useState<any>(null);
   const [qualityLoading, setQualityLoading] = useState<string | null>(null);
+  const [deletingDataset, setDeletingDataset] = useState<string | null>(null);
 
   async function loadDatasets(showRefresh = false) {
     try {
@@ -121,6 +124,29 @@ export default function Datasets() {
       setUploadError(getUploadErrorMessage(err));
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleDeleteDataset(dataset: DatasetListItem) {
+    const confirmed = window.confirm(
+      `Delete dataset "${dataset.name}" and its stored market-data file? This cannot be undone. Any linked experiments must be deleted first.`,
+    );
+    if (!confirmed) return;
+    try {
+      setDeletingDataset(dataset.name);
+      setError("");
+      await deleteDataset(dataset.name);
+      setDatasets((current) => current.filter((item) => item.name !== dataset.name));
+      setValidation((current) => {
+        const next = { ...current };
+        delete next[datasetKey(dataset)];
+        return next;
+      });
+      if (qualityReport?.dataset_name === dataset.name) setQualityReport(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Unable to delete ${dataset.name}.`);
+    } finally {
+      setDeletingDataset(null);
     }
   }
 
@@ -223,7 +249,7 @@ export default function Datasets() {
                       <td><div className="date-range"><span>{formatDate(dataset.start_timestamp)}</span><span>→</span><span>{formatDate(dataset.end_timestamp)}</span></div></td>
                       <td><span className="dataset-table-fingerprint">{dataset.fingerprint || "—"}</span></td>
                       <td><StatusBadge result={result} /></td>
-                      <td><div className="dataset-row-actions"><button className="table-action" type="button" onClick={() => void handleValidate(dataset)} disabled={isValidating}>{isValidating ? <><RefreshCw size={14} className="spin-icon" /> Checking</> : <><FileCheck2 size={14} /> Check metadata</>}</button><button className="table-action" type="button" onClick={() => void handleQualityReport(dataset)} disabled={qualityLoading === dataset.name}>{qualityLoading === dataset.name ? "Assessing…" : "Quality report"}</button></div></td>
+                      <td><div className="dataset-row-actions"><button className="table-action" type="button" onClick={() => void handleValidate(dataset)} disabled={isValidating}>{isValidating ? <><RefreshCw size={14} className="spin-icon" /> Checking</> : <><FileCheck2 size={14} /> Check metadata</>}</button><button className="table-action" type="button" onClick={() => void handleQualityReport(dataset)} disabled={qualityLoading === dataset.name}>{qualityLoading === dataset.name ? "Assessing…" : "Quality report"}</button><button className="table-action" type="button" onClick={() => void handleDeleteDataset(dataset)} disabled={deletingDataset === dataset.name} title="Delete dataset"><Trash2 size={14} />{deletingDataset === dataset.name ? "Deleting…" : "Delete"}</button></div></td>
                     </tr>
                   );
                 })}

@@ -105,3 +105,13 @@ export async function listPortfolios(): Promise<PortfolioResponse[]> {
   const response = await apiClient.get<PortfolioResponse[]>("/portfolios");
   return response.data;
 }
+
+export async function deletePortfolio(record: PortfolioResponse): Promise<void> {
+  if (record.run_id) {
+    await apiClient.delete(`/portfolios/runs/${encodeURIComponent(record.run_id)}`);
+    return;
+  }
+  await apiClient.delete(`/portfolios/${encodeURIComponent(record.experiment_name)}`, {
+    params: { strategy: record.strategy },
+  });
+}
