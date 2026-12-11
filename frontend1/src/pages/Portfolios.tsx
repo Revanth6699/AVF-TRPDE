@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   TrendingUp,
+  Trash2,
   WalletCards,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import {
   createPortfolio,
   listPortfolios,
   comparePortfolios,
+  deletePortfolio,
   type PortfolioRequest,
   type PortfolioResponse,
   type PortfolioComparisonResponse,
@@ -114,6 +116,27 @@ export default function Portfolios() {
   const [error, setError] = useState("");
   const [comparison, setComparison] = useState<PortfolioComparisonResponse | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDeleteSelected() {
+    if (!selected) return;
+    const label = `${selected.experiment_name} / ${selected.strategy.replaceAll("_", " ")}`;
+    if (!window.confirm(`Delete portfolio record "${label}"? This removes its saved positions, return series and linked stress result. This cannot be undone.`)) return;
+    try {
+      setDeleting(true);
+      setError("");
+      await deletePortfolio(selected);
+      const identity = selected.run_id || `${selected.experiment_name}-${selected.strategy}`;
+      const remaining = records.filter((item) => (item.run_id || `${item.experiment_name}-${item.strategy}`) !== identity);
+      setRecords(remaining);
+      setSelected(remaining[0] ?? null);
+    } catch (requestError) {
+      const value = requestError as { response?: { data?: { detail?: string } }; message?: string };
+      setError(value.response?.data?.detail || value.message || "Unable to delete this portfolio record.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -534,6 +557,12 @@ export default function Portfolios() {
                 {selected.performance?.executed_date_count !== undefined && (
                   <ContextRow label="Executed dates" value={String(selected.performance.executed_date_count)} />
                 )}
+              </div>
+
+              <div className="portfolio-delete-action">
+                <button type="button" className="table-action" onClick={() => void handleDeleteSelected()} disabled={deleting}>
+                  <Trash2 size={14} /> {deleting ? "Deleting…" : "Delete this portfolio record"}
+                </button>
               </div>
 
               <div className="context-note">
