@@ -910,7 +910,7 @@ export default function Portfolios() {
                     a one-asset universe is always 100% invested in that asset.
                   </div>
                 )}
-                {form.strategy === "mean_variance" && form.assets.length >= 2 && (
+                {form.strategy === "mean_variance" && (
                     <label className="form-field">
                       <span>RISK AVERSION (GAMMA)</span>
                       <input
