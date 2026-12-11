@@ -1278,9 +1278,6 @@ class DuckDBStorage:
 
 
 
-class SupabaseDuckDBStorage(DuckDBStorage):
-    """DuckDB analytics cache backed by Supabase durable metadata and file storage."""
-
     def delete_dataset(self, name: str) -> bool:
         con = self._connect()
         try:
@@ -1323,6 +1320,10 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             return True
         finally:
             con.close()
+
+
+class SupabaseDuckDBStorage(DuckDBStorage):
+    """DuckDB analytics cache backed by Supabase durable metadata and file storage."""
 
     def __init__(self, database_path: str | Path | None = None) -> None:
         self._supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
