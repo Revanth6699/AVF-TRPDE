@@ -124,6 +124,7 @@ function ExperimentCard({
   onCancel,
   onDelete,
   isCancelling,
+  isDeleting,
 }: {
   experiment: ExperimentResponse;
   isCancelling: boolean;
@@ -133,6 +134,7 @@ function ExperimentCard({
   onViewResults: () => void;
   onCancel: () => void;
   onDelete: () => void;
+  isDeleting: boolean;
 }) {
   return (
     <article
@@ -232,10 +234,10 @@ function ExperimentCard({
             type="button"
             className="experiment-view-results"
             onClick={onDelete}
-            disabled={["queued", "running", "cancelling"].includes(experiment.status.toLowerCase()) || isCancelling}
+            disabled={["queued", "running", "cancelling"].includes(experiment.status.toLowerCase()) || isCancelling || isDeleting}
             title="Delete experiment and all linked research results"
           >
-            <Trash2 size={14} /> Delete
+            <Trash2 size={14} /> {isDeleting ? "Deleting…" : "Delete"}
           </button>
           <button
             type="button"
@@ -797,6 +799,7 @@ export default function Experiments() {
               experiment={experiment}
               selected={selectedNames.includes(experiment.name)}
               isCancelling={cancelingNames.includes(experiment.name)}
+              isDeleting={deletingNames.includes(experiment.name)}
               onSelect={() => toggleSelection(experiment.name)}
               onRun={() =>
                 void handleRun([experiment.name])
