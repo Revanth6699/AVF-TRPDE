@@ -1622,10 +1622,6 @@ def get_experiment_predictions(experiment_name: str) -> dict[str, Any]:
     }
 
 
-@router.get(
-    "/{experiment_name}",
-    response_model=ExperimentResponse,
-)
 @router.delete("/{experiment_name}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_experiment(experiment_name: str) -> None:
     """Delete an experiment and its dependent research results."""
@@ -1642,6 +1638,10 @@ def delete_experiment(experiment_name: str) -> None:
     return None
 
 
+@router.get(
+    "/{experiment_name}",
+    response_model=ExperimentResponse,
+)
 def get_experiment(
     experiment_name: str,
 ) -> ExperimentResponse:
