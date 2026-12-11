@@ -275,7 +275,7 @@ def test_risk_targeted_uses_annualized_target_at_observation_frequency(
     assert result.metrics["executed_date_count"] == 5
 
 
-def test_mean_variance_rejects_single_asset_universe() -> None:
+def test_mean_variance_supports_single_asset_as_fully_invested_baseline() -> None:
     timestamps = pd.date_range("2024-01-01", periods=25, freq="h", tz="UTC")
     forecasts = pd.DataFrame(
         {
@@ -286,14 +286,18 @@ def test_mean_variance_rejects_single_asset_universe() -> None:
         }
     )
 
-    with pytest.raises(ValueError, match="Mean Variance requires at least two assets"):
-        execute_portfolio(
-            forecasts,
-            strategy="mean_variance",
-            volatility_target=0.10,
-            max_position=1.0,
-            max_turnover=1.0,
-            transaction_cost=0.0,
-            covariance_window=20,
-            risk_aversion=0.06,
-        )
+    result = execute_portfolio(
+        forecasts,
+        strategy="mean_variance",
+        volatility_target=0.10,
+        max_position=1.0,
+        max_turnover=1.0,
+        transaction_cost=0.0,
+        covariance_window=20,
+        risk_aversion=0.06,
+    )
+
+    assert result.asset_count == 1
+    assert result.observation_count == 5
+    assert result.positions["asset_id"].eq("BTCUSDT").all()
+    assert result.positions["weight"].to_numpy() == pytest.approx(np.ones(5))
