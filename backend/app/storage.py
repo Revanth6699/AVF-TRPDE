@@ -1281,6 +1281,49 @@ class DuckDBStorage:
 class SupabaseDuckDBStorage(DuckDBStorage):
     """DuckDB analytics cache backed by Supabase durable metadata and file storage."""
 
+    def delete_dataset(self, name: str) -> bool:
+        con = self._connect()
+        try:
+            con.execute("DELETE FROM datasets WHERE name = ?", [name])
+            return True
+        finally:
+            con.close()
+
+    def delete_experiment(self, name: str) -> bool:
+        con = self._connect()
+        try:
+            if not con.execute("SELECT 1 FROM experiments WHERE name = ?", [name]).fetchone():
+                return False
+            for table in ("forecasts", "risk_results", "portfolio_results", "portfolio_runs", "stress_results", "reports"):
+                con.execute(f"DELETE FROM {table} WHERE experiment_name = ?", [name])
+            con.execute("DELETE FROM experiments WHERE name = ?", [name])
+            return True
+        finally:
+            con.close()
+
+    def delete_portfolio(self, experiment_name: str, strategy: str) -> bool:
+        con = self._connect()
+        try:
+            exists = con.execute("SELECT 1 FROM portfolio_results WHERE experiment_name = ? AND strategy = ?", [experiment_name, strategy]).fetchone()
+            if not exists:
+                return False
+            con.execute("DELETE FROM portfolio_results WHERE experiment_name = ? AND strategy = ?", [experiment_name, strategy])
+            con.execute("DELETE FROM stress_results WHERE experiment_name = ? AND strategy = ?", [experiment_name, strategy])
+            return True
+        finally:
+            con.close()
+
+    def delete_portfolio_run(self, run_id: str) -> bool:
+        con = self._connect()
+        try:
+            exists = con.execute("SELECT 1 FROM portfolio_runs WHERE run_id = ?", [run_id]).fetchone()
+            if not exists:
+                return False
+            con.execute("DELETE FROM portfolio_runs WHERE run_id = ?", [run_id])
+            return True
+        finally:
+            con.close()
+
     def __init__(self, database_path: str | Path | None = None) -> None:
         self._supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
         self._supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
@@ -1711,6 +1754,62 @@ class SupabaseDuckDBStorage(DuckDBStorage):
             for item in rows
             if isinstance(item.get("record"), dict) and item["record"]
         ]
+
+    def delete_dataset(self, name: str) -> bool:
+        record = self.get_dataset(name)
+        if record is None:
+            return False
+        fingerprint = str(record.get("fingerprint", ""))
+        object_path = record.get("object_path") or self._object_paths.get(fingerprint)
+        if self._supabase_enabled:
+            self._rest("DELETE", "avf_datasets", params={"name": f"eq.{name}"}, prefer="return=minimal")
+            if object_path:
+                remaining = self._rest("GET", "avf_datasets", params={"select":"name", "object_path":f"eq.{object_path}", "limit":"1"}).json()
+                if not remaining:
+                    self._storage_request("DELETE", str(object_path))
+            self._object_paths.pop(fingerprint, None)
+        root = Path(__file__).resolve().parents[2] / "data"
+        for folder, suffix in (("uploads", ".csv"), ("uploads", ".parquet"), ("raw", ".source.csv"), ("raw", ".metadata.json")):
+            path = root / folder / f"{fingerprint}{suffix}"
+            if path.exists():
+                path.unlink()
+        return super().delete_dataset(name)
+
+    def delete_experiment(self, name: str) -> bool:
+        if self.get_experiment(name) is None:
+            return False
+        if self._supabase_enabled:
+            self._rest("DELETE", "avf_results", params={"experiment_name": f"eq.{name}"}, prefer="return=minimal")
+            self._rest("DELETE", "avf_reports", params={"experiment_name": f"eq.{name}"}, prefer="return=minimal")
+            self._rest("DELETE", "avf_experiments", params={"name": f"eq.{name}"}, prefer="return=minimal")
+            safe_name = Path(name).name
+            if safe_name == name and safe_name:
+                listing = requests.post(
+                    f"{self._supabase_url}/storage/v1/object/list/avf-datasets",
+                    headers=self._headers(),
+                    json={"prefix": f"artifacts/{safe_name}", "limit": 1000},
+                    timeout=30,
+                )
+                if listing.status_code < 400:
+                    for item in listing.json():
+                        if item.get("name"):
+                            self._storage_request("DELETE", f"artifacts/{safe_name}/{item['name']}")
+        return super().delete_experiment(name)
+
+    def delete_portfolio(self, experiment_name: str, strategy: str) -> bool:
+        if self.get_portfolio(experiment_name, strategy) is None:
+            return False
+        if self._supabase_enabled:
+            self._rest("DELETE", "avf_results", params={"result_type":"eq.portfolio", "experiment_name":f"eq.{experiment_name}", "result_key":f"eq.{strategy}"}, prefer="return=minimal")
+        return super().delete_portfolio(experiment_name, strategy)
+
+    def delete_portfolio_run(self, run_id: str) -> bool:
+        record = self.get_portfolio_run(run_id)
+        if record is None:
+            return False
+        if self._supabase_enabled:
+            self._rest("DELETE", "avf_results", params={"result_type":"eq.portfolio", "experiment_name":f"eq.{record['experiment_name']}", "result_key":f"eq.{run_id}"}, prefer="return=minimal")
+        return super().delete_portfolio_run(run_id)
 
     def update_experiment_execution(self, name: str, status: str, result: dict[str, Any] | None = None) -> None:
         if not self._supabase_enabled:
