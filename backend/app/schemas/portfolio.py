@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PortfolioRequest(BaseModel):
@@ -24,7 +24,14 @@ class PortfolioRequest(BaseModel):
     max_turnover: float = Field(gt=0.0)
     transaction_cost: float = Field(ge=0.0)
     covariance_window: int = Field(default=60, ge=20, le=1000)
-    risk_aversion: float = Field(default=3.0, gt=0.0, le=100.0)
+    risk_aversion: float = Field(default=0.06, ge=0.01, le=0.11, multiple_of=0.01)
+
+    @field_validator("risk_aversion")
+    @classmethod
+    def validate_risk_aversion_step(cls, value: float) -> float:
+        if abs(value * 100 - round(value * 100)) > 1e-8:
+            raise ValueError("risk_aversion must use increments of 0.01.")
+        return value
 
 
 class PortfolioPosition(BaseModel):
