@@ -226,11 +226,6 @@ export default function Portfolios() {
       return;
     }
 
-    if (form.strategy === "mean_variance" && form.assets.length < 2) {
-      setError("Mean Variance requires at least two assets with persisted forecasts.");
-      return;
-    }
-
     if (!form.start_timestamp || !form.end_timestamp) {
       setError("Start and end timestamps are required.");
       return;
@@ -265,10 +260,6 @@ export default function Portfolios() {
     setError("");
     if (!form.experiment_name.trim() || !form.dataset_name.trim() || !form.assets.length || !form.start_timestamp || !form.end_timestamp) {
       setError("Complete the experiment, dataset, asset universe and date range before comparing strategies.");
-      return;
-    }
-    if (form.strategy === "mean_variance" && form.assets.length < 2) {
-      setError("Mean Variance comparison is unavailable until at least two assets have persisted forecasts for this experiment and date range.");
       return;
     }
     if (form.strategy === "mean_variance" && (!Number.isFinite(form.risk_aversion) || form.risk_aversion < 0.01 || form.risk_aversion > 0.11 || Math.round(form.risk_aversion * 100) !== form.risk_aversion * 100)) {
@@ -899,12 +890,6 @@ export default function Portfolios() {
                       }
                     />
                   </label>
-                  {form.strategy === "mean_variance" && form.assets.length < 2 && (
-                  <div className="form-error">
-                    Mean Variance requires at least two assets. Add another asset with persisted forecasts;
-                    a one-asset universe is always 100% invested in that asset.
-                  </div>
-                )}
                 </div>
 
                 {error && (
@@ -931,7 +916,7 @@ export default function Portfolios() {
                 <button
                   className="primary-button"
                   type="submit"
-                  disabled={loading || (form.strategy === "mean_variance" && form.assets.length < 2)}
+                  disabled={loading}
                 >
                   <Play size={15} />
                   {loading ? "Registering..." : "Create portfolio analysis"}
