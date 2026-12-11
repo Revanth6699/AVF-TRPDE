@@ -172,11 +172,9 @@ def execute_portfolio(
     dates = sorted(frame["timestamp"].unique().tolist())
     periods_per_year = infer_periods_per_year(pd.Series(dates))
     periodic_volatility_target = volatility_target / np.sqrt(periods_per_year)
-    if strategy == "mean_variance" and len(assets) < 2:
-        raise PortfolioExecutionError(
-            "Mean Variance requires at least two assets. With one asset, the fully-invested "
-            "long-only constraint forces a 100% allocation and risk aversion cannot change it."
-        )
+    # A one-asset Mean Variance run is supported as a degenerate baseline.
+    # The fully-invested long-only constraint fixes its allocation at 100%;
+    # risk aversion has no allocation effect until multiple assets are available.
     expected = {(date, asset) for date in dates for asset in assets}
     observed = set(zip(frame["timestamp"], frame["asset_id"], strict=True))
     if observed != expected:
