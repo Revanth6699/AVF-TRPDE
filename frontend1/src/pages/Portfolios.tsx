@@ -272,6 +272,10 @@ export default function Portfolios() {
       setError("Complete the experiment, dataset, asset universe and date range before comparing strategies.");
       return;
     }
+    if (form.strategy === "mean_variance" && form.assets.length < 2) {
+      setError("Mean Variance comparison is unavailable until at least two assets have persisted forecasts for this experiment and date range.");
+      return;
+    }
     if (form.strategy === "mean_variance" && (!Number.isFinite(form.risk_aversion) || form.risk_aversion < 0.01 || form.risk_aversion > 0.11 || Math.round(form.risk_aversion * 100) !== form.risk_aversion * 100)) {
       setError("Risk aversion must be between 0.01 and 0.11 in increments of 0.01.");
       return;
@@ -906,7 +910,7 @@ export default function Portfolios() {
                     a one-asset universe is always 100% invested in that asset.
                   </div>
                 )}
-                {form.strategy === "mean_variance" && (
+                {form.strategy === "mean_variance" && form.assets.length >= 2 && (
                     <label className="form-field">
                       <span>RISK AVERSION (GAMMA)</span>
                       <input
