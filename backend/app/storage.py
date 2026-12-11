@@ -1769,10 +1769,14 @@ class SupabaseDuckDBStorage(DuckDBStorage):
                     self._storage_request("DELETE", str(object_path))
             self._object_paths.pop(fingerprint, None)
         root = Path(__file__).resolve().parents[2] / "data"
-        for folder, suffix in (("uploads", ".csv"), ("uploads", ".parquet"), ("raw", ".source.csv"), ("raw", ".metadata.json")):
-            path = root / folder / f"{fingerprint}{suffix}"
-            if path.exists():
-                path.unlink()
+        still_referenced = False
+        if self._supabase_enabled and object_path:
+            still_referenced = bool(self._rest("GET", "avf_datasets", params={"select":"name", "object_path":f"eq.{object_path}", "limit":"1"}).json())
+        if not still_referenced:
+            for folder, suffix in (("uploads", ".csv"), ("uploads", ".parquet"), ("raw", ".source.csv"), ("raw", ".metadata.json")):
+                path = root / folder / f"{fingerprint}{suffix}"
+                if path.exists():
+                    path.unlink()
         return super().delete_dataset(name)
 
     def delete_experiment(self, name: str) -> bool:
