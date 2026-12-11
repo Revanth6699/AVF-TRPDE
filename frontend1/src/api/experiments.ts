@@ -104,3 +104,7 @@ export async function cancelExperiment(name: string): Promise<ExperimentResponse
   );
   return response.data;
 }
+
+export async function deleteExperiment(name: string): Promise<void> {
+  await apiClient.delete(`/experiments/${encodeURIComponent(name)}`);
+}
