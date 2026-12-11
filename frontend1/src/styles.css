@@ -9991,7 +9991,7 @@ tr:hover td { background: var(--surface-hover); }
   min-width: 0;
   max-height: 520px;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
 }
@@ -10118,7 +10118,7 @@ tr:hover td { background: var(--surface-hover); }
   gap: 0;
   max-height: 280px;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   scrollbar-gutter: stable;
 }
 
@@ -10167,7 +10167,7 @@ tr:hover td { background: var(--surface-hover); }
   max-width: 100%;
   max-height: 320px;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   scrollbar-gutter: stable;
 }
 
@@ -10217,7 +10217,7 @@ tr:hover td { background: var(--surface-hover); }
   max-height: 420px;
   overflow: auto;
   padding-right: 3px;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
 }
 .portfolio-page .portfolio-record {
   min-width: 0;
