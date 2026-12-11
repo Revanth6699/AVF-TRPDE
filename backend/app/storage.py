@@ -1784,6 +1784,7 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         if self.get_experiment(name) is None:
             return False
         if self._supabase_enabled:
+            self._rest("DELETE", "avf_jobs", params={"experiment_name": f"eq.{name}"}, prefer="return=minimal")
             self._rest("DELETE", "avf_results", params={"experiment_name": f"eq.{name}"}, prefer="return=minimal")
             self._rest("DELETE", "avf_reports", params={"experiment_name": f"eq.{name}"}, prefer="return=minimal")
             self._rest("DELETE", "avf_experiments", params={"name": f"eq.{name}"}, prefer="return=minimal")
