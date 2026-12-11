@@ -10306,3 +10306,34 @@ tr:hover td { background: var(--surface-hover); }
 @media (max-width: 420px) {
   .portfolio-page .portfolio-position-preview .position-list { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Make the selected portfolio deletion action immediately visible */
+.portfolio-page .portfolio-delete-action {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.portfolio-page .portfolio-delete-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 13px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 600;
+}
+.portfolio-page .portfolio-delete-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  border-color: var(--danger);
+}
+.portfolio-page .portfolio-delete-button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
