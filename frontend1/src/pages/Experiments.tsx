@@ -10,6 +10,7 @@ import {
   Search,
   Settings2,
   Square,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -19,6 +20,7 @@ import {
   getExperiments,
   runExperiments,
   cancelExperiment,
+  deleteExperiment,
 } from "../api/experiments";
 import { getDatasets } from "../api/datasets";
 import { getForecast, type ForecastResponse } from "../api/forecasts";
@@ -120,6 +122,7 @@ function ExperimentCard({
   onRun,
   onViewResults,
   onCancel,
+  onDelete,
   isCancelling,
 }: {
   experiment: ExperimentResponse;
@@ -129,6 +132,7 @@ function ExperimentCard({
   onRun: () => void;
   onViewResults: () => void;
   onCancel: () => void;
+  onDelete: () => void;
 }) {
   return (
     <article
@@ -226,6 +230,15 @@ function ExperimentCard({
           )}
           <button
             type="button"
+            className="experiment-view-results"
+            onClick={onDelete}
+            disabled={["queued", "running", "cancelling"].includes(experiment.status.toLowerCase()) || isCancelling}
+            title="Delete experiment and all linked research results"
+          >
+            <Trash2 size={14} /> Delete
+          </button>
+          <button
+            type="button"
             className="experiment-run-small"
             onClick={onRun}
             disabled={["queued", "running", "cancelling"].includes(experiment.status.toLowerCase())}
@@ -259,6 +272,7 @@ export default function Experiments() {
   const [savedForecastsLoading, setSavedForecastsLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [cancelingNames, setCancelingNames] = useState<string[]>([]);
+  const [deletingNames, setDeletingNames] = useState<string[]>([]);
   const [runResult, setRunResult] =
     useState<ExperimentRunResponse | null>(null);
 
@@ -433,6 +447,25 @@ export default function Experiments() {
       );
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleDelete(name: string) {
+    const confirmed = window.confirm(
+      `Delete experiment "${name}" and all linked forecasts, risk results, portfolio runs, stress results, reports and generated artifacts? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+    setDeletingNames((current) => [...current, name]);
+    setError("");
+    try {
+      await deleteExperiment(name);
+      setExperiments((current) => current.filter((item) => item.name !== name));
+      setSelectedNames((current) => current.filter((item) => item !== name));
+      if (viewingResults === name) setViewingResults(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Unable to delete ${name}.`);
+    } finally {
+      setDeletingNames((current) => current.filter((item) => item !== name));
     }
   }
 
@@ -770,6 +803,7 @@ export default function Experiments() {
               }
               onViewResults={() => void handleViewResults(experiment.name)}
               onCancel={() => void handleCancel(experiment.name)}
+              onDelete={() => void handleDelete(experiment.name)}
             />
           ))}
         </section>
