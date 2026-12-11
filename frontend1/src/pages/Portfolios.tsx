@@ -121,7 +121,7 @@ export default function Portfolios() {
   async function handleDeleteSelected() {
     if (!selected) return;
     const label = `${selected.experiment_name} / ${selected.strategy.replaceAll("_", " ")}`;
-    if (!window.confirm(`Delete portfolio record "${label}"? This removes its saved positions, return series and linked stress result. This cannot be undone.`)) return;
+    if (!window.confirm(`Delete portfolio record "${label}"? This removes its saved positions and return series. This cannot be undone.`)) return;
     try {
       setDeleting(true);
       setError("");
