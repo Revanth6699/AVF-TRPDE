@@ -189,6 +189,24 @@ def list_portfolio_analyses() -> list[PortfolioResponse]:
     return [_response(record) for record in records]
 
 
+@router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_portfolio_run(run_id: str) -> None:
+    """Delete one immutable portfolio execution."""
+    if storage.get_portfolio_run(run_id) is None:
+        raise HTTPException(status_code=404, detail="Portfolio run was not found.")
+    storage.delete_portfolio_run(run_id)
+    return None
+
+
+@router.delete("/{experiment_name}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_legacy_portfolio(experiment_name: str, strategy: str) -> None:
+    """Delete a legacy strategy-level portfolio record."""
+    if storage.get_portfolio(experiment_name, strategy) is None:
+        raise HTTPException(status_code=404, detail="Portfolio analysis was not found.")
+    storage.delete_portfolio(experiment_name, strategy)
+    return None
+
+
 @router.get("/runs/{run_id}", response_model=PortfolioResponse)
 def get_portfolio_run(run_id: str) -> PortfolioResponse:
     record = storage.get_portfolio_run(run_id)
