@@ -561,7 +561,12 @@ export default function Portfolios() {
                     a new run after this fix is deployed.
                   </div>
                 )}
-              {selected.asset_count === 1 && (\n                <div className="context-note">\n                  This is a single-asset run. It validates exposure and risk calculations, but does not test diversification or multi-asset optimization.\n                </div>\n              )}\n              {selected.strategy === "mean_variance" && selected.asset_count < 2 && (
+              {selected.asset_count === 1 && (
+                <div className="context-note">
+                  This is a single-asset run. It validates exposure and risk calculations, but does not test diversification or multi-asset optimization.
+                </div>
+              )}
+              {selected.strategy === "mean_variance" && selected.asset_count < 2 && (
                 <div className="form-error">
                   This saved run used one asset. Its 100% allocation is forced by the fully-invested
                   constraint; it does not demonstrate multi-asset optimization.
