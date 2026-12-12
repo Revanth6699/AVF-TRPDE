@@ -55,7 +55,7 @@ export async function uploadDataset(
   form.append("file", file);
   form.append("name", name);
   form.append("frequency", frequency);
-  form.append("source_format", sourceFormat);
+  // Multi-asset Parquet uses the same canonical OHLCV backend contract.\n  form.append("source_format", sourceFormat === "multi_asset_parquet" ? "canonical" : sourceFormat);
   if (symbol.trim()) form.append("symbol", symbol.trim());
   const response = await apiClient.post<DatasetResponse>(
     "/datasets/upload",
