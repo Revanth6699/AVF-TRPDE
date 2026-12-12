@@ -82,7 +82,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Download and validate a synchronized Binance Spot 1-hour multi-asset universe."
     )
-    parser.add_argument("--start", default="2023-01-01", help="UTC start date (inclusive), YYYY-MM-DD.")
+    parser.add_argument("--start", default="2023-04-01", help="UTC start date (inclusive), YYYY-MM-DD.")
     parser.add_argument("--end", default=None, help="UTC end date (inclusive); defaults to the last completed month.")
     parser.add_argument("--output", default="data/processed/binance_spot_1h_multi_asset.parquet")
     parser.add_argument("--minimum-history-days", type=int, default=1095)
