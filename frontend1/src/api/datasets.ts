@@ -55,18 +55,31 @@ export async function uploadDataset(
   form.append("file", file);
   form.append("name", name);
   form.append("frequency", frequency);
-  // Multi-asset Parquet uses the same canonical OHLCV backend contract.\n  form.append("source_format", sourceFormat === "multi_asset_parquet" ? "canonical" : sourceFormat);
+  // Multi-asset Parquet uses the same canonical OHLCV backend contract.
+  form.append(
+    "source_format",
+    sourceFormat === "multi_asset_parquet" ? "canonical" : sourceFormat,
+  );
   if (symbol.trim()) form.append("symbol", symbol.trim());
   const response = await apiClient.post<DatasetResponse>(
     "/datasets/upload",
     form,
-    { headers: { "Content-Type": "multipart/form-data", "X-Dataset-Upload-Token": uploadToken } },
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+        "X-Dataset-Upload-Token": uploadToken,
+      },
+    },
   );
   return response.data;
 }
 
-export async function getDatasetQualityReport(name: string): Promise<DatasetQualityReport> {
-  const response = await apiClient.get<DatasetQualityReport>("/datasets/" + encodeURIComponent(name) + "/quality");
+export async function getDatasetQualityReport(
+  name: string,
+): Promise<DatasetQualityReport> {
+  const response = await apiClient.get<DatasetQualityReport>(
+    "/datasets/" + encodeURIComponent(name) + "/quality",
+  );
   return response.data;
 }
 
