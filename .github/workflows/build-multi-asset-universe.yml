@@ -43,14 +43,18 @@ jobs:
 
       - name: Download and validate synchronized universe
         shell: bash
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+          MINIMUM_HISTORY_DAYS: ${{ inputs.minimum_history_days }}
         run: |
           args=(
-            --start "${{ inputs.start_date }}"
-            --minimum-history-days "${{ inputs.minimum_history_days }}"
+            --start "$START_DATE"
+            --minimum-history-days "$MINIMUM_HISTORY_DAYS"
             --output data/processed/binance_spot_1h_multi_asset.parquet
           )
-          if [[ -n "${{ inputs.end_date }}" ]]; then
-            args+=(--end "${{ inputs.end_date }}")
+          if [[ -n "$END_DATE" ]]; then
+            args+=(--end "$END_DATE")
           fi
           python scripts/build_multi_asset_universe.py "${args[@]}"
 
