@@ -10,13 +10,13 @@ The GitHub Actions workflow **Build multi-asset hourly universe** downloads Bina
 - SOLUSDT
 - XRPUSDT
 
-It validates a common UTC hourly index, duplicate-free asset/timestamp keys, OHLCV relationships, and at least 1,095 days of common history by default. It does not forward-fill or interpolate missing bars. Any missing archive, missing asset, or synchronization failure stops the build.
+It validates a common UTC hourly index, duplicate-free asset/timestamp keys, OHLCV relationships, and at least 1,095 days of common history by default. The default start date is 2023-04-01 because the March 2023 monthly archives contain an incomplete hourly observation for all five symbols. Starting after that month preserves a continuous hourly series without filling or imputing missing bars. Any later missing archive, missing asset, or synchronization failure stops the build.
 
 ## Build without a local checkout
 
 1. Open the repository's **Actions** tab.
 2. Select **Build multi-asset hourly universe**.
-3. Choose **Run workflow**. Keep the default start date and minimum history unless the research scope has explicitly changed.
+3. Choose **Run workflow**. Keep the default start date (`2023-04-01`) and minimum history (`1095` days) unless the research scope has explicitly changed.
 4. Wait for the run to complete successfully.
 5. Download the `binance-spot-1h-multi-asset` artifact from that run and extract the Parquet file.
 
