@@ -9,7 +9,11 @@ from backend.app.portfolio.constraints import (
     calculate_turnover,
 )
 from backend.app.portfolio.costs import build_cost_analysis
-from backend.app.portfolio.engine import execute_portfolio, infer_periods_per_year
+from backend.app.portfolio.engine import (
+    execute_portfolio,
+    infer_periods_per_year,
+    periods_per_year_for_frequency,
+)
 from backend.app.portfolio.portfolio import (
     PortfolioError,
     calculate_performance,
@@ -301,3 +305,53 @@ def test_mean_variance_supports_single_asset_as_fully_invested_baseline() -> Non
     assert result.observation_count == 5
     assert result.positions["asset_id"].eq("BTCUSDT").all()
     assert result.positions["weight"].to_numpy() == pytest.approx(np.ones(5))
+
+
+def test_dataset_frequency_controls_annualization_independently_of_sparse_forecast_spacing() -> None:
+    timestamps = pd.date_range("2024-01-01", periods=25, freq="61h", tz="UTC")
+    forecasts = pd.DataFrame(
+        {
+            "timestamp": timestamps,
+            "asset_id": ["BTCUSDT"] * len(timestamps),
+            "actual_return": [0.001 if index % 2 == 0 else -0.001 for index in range(len(timestamps))],
+            "predicted_volatility": [0.01] * len(timestamps),
+        }
+    )
+    result = execute_portfolio(
+        forecasts, strategy="risk_targeted", volatility_target=0.10,
+        max_position=1.0, max_turnover=1.0, transaction_cost=0.0,
+        covariance_window=20, periods_per_year=8766,
+        observation_interval_seconds=3600.0,
+    )
+    assert result.metrics["periods_per_year"] == 8766
+    assert result.metrics["annualized_return"] is None
+    assert result.metrics["calmar_ratio"] is None
+    assert result.metrics["annualized_return_valid"] == 0.0
+    assert result.metrics["sampling_gap_multiple"] == pytest.approx(61.0)
+
+
+def test_risk_targeting_never_leverages_above_one_times_gross_exposure() -> None:
+    timestamps = pd.date_range("2024-01-01", periods=25, freq="h", tz="UTC")
+    forecasts = pd.DataFrame(
+        {
+            "timestamp": timestamps.repeat(5),
+            "asset_id": ["A", "B", "C", "D", "E"] * len(timestamps),
+            "actual_return": [0.0001 if index % 2 == 0 else -0.0001 for index in range(len(timestamps) * 5)],
+            "predicted_volatility": [0.0001] * (len(timestamps) * 5),
+        }
+    )
+    result = execute_portfolio(
+        forecasts, strategy="risk_targeted", volatility_target=0.50,
+        max_position=0.40, max_turnover=1.0, transaction_cost=0.0,
+        covariance_window=20, periods_per_year=8766,
+        observation_interval_seconds=3600.0,
+    )
+    weight_sums = result.positions.groupby("timestamp")["weight"].sum()
+    assert (weight_sums <= 1.0 + 1e-9).all()
+    assert (weight_sums > 0.0).all()
+    assert result.positions["weight"].max() <= 0.40 + 1e-9
+
+
+@pytest.mark.parametrize(("frequency", "expected"), [("1h", 8766), ("5m", 105192), ("1d", 365), ("1w", 52)])
+def test_periods_per_year_uses_registered_dataset_frequency(frequency: str, expected: int) -> None:
+    assert periods_per_year_for_frequency(frequency) == expected
