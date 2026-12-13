@@ -324,7 +324,13 @@ def test_dataset_frequency_controls_annualization_independently_of_sparse_foreca
         observation_interval_seconds=3600.0,
     )
     assert result.metrics["periods_per_year"] == 8766
+    assert result.metrics["total_return"] is None
     assert result.metrics["annualized_return"] is None
+    assert result.metrics["max_drawdown"] is None
+    assert result.metrics["gross_pnl"] is None
+    assert result.metrics["net_pnl"] is None
+    assert result.metrics["sampled_observation_compound_return"] is not None
+    assert result.metrics["sampled_observation_max_drawdown"] is not None
     assert result.metrics["calmar_ratio"] is None
     assert result.metrics["annualized_return_valid"] == 0.0
     assert result.metrics["sampling_gap_multiple"] == pytest.approx(61.0)
