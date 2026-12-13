@@ -43,19 +43,19 @@ export interface PortfolioResponse {
 export interface PortfolioComparisonItem {
   strategy: PortfolioStrategy;
   model: ForecastModel;
-  total_return: number;
+  total_return: number | null;
   volatility: number;
   sharpe: number;
   sortino: number;
-  max_drawdown: number;
+  max_drawdown: number | null;
   calmar: number;
   var_95: number;
   var_99: number;
   es_95: number;
   turnover: number;
   transaction_costs: number;
-  gross_pnl: number;
-  net_pnl: number;
+  gross_pnl: number | null;
+  net_pnl: number | null;
 }
 
 export interface PortfolioComparisonResponse {
