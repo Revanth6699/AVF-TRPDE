@@ -149,24 +149,29 @@ class XGBoostVolatility:
             feature_columns=feature_columns,
         )
 
+        positive_targets = y[y > 0]
+        if positive_targets.size:
+            # Estimate the lower bound from this training fold only. Zero
+            # targets are mapped to this floor before the log transform.
+            self._forecast_floor = max(
+                float(np.min(positive_targets)) * 1e-6,
+                float(np.sqrt(np.finfo(float).tiny)),
+            )
+
+        # Volatility is strictly positive. Regressing log-volatility keeps
+        # every model output in the valid positive domain after inversion,
+        # rather than rejecting otherwise usable negative raw predictions.
+        log_target = np.log(np.maximum(y, self._forecast_floor))
         try:
             self._model.fit(
                 X,
-                y,
+                log_target,
             )
         except Exception as exc:
             raise XGBoostModelError(
                 f"XGBoost fitting failed: {exc}"
             ) from exc
 
-        positive_targets = y[y > 0]
-        if positive_targets.size:
-            # Keep zero predictions out of variance-based scoring while
-            # setting the floor from this fold's training targets only.
-            self._forecast_floor = max(
-                float(np.min(positive_targets)) * 1e-6,
-                float(np.sqrt(np.finfo(float).tiny)),
-            )
         self._feature_columns = columns
         self._fitted = True
 
@@ -185,7 +190,7 @@ class XGBoostVolatility:
         X = self._prepare_prediction_data(features)
 
         try:
-            predictions = np.asarray(
+            log_predictions = np.asarray(
                 self._model.predict(X),
                 dtype=float,
             )
@@ -194,19 +199,23 @@ class XGBoostVolatility:
                 f"XGBoost prediction failed: {exc}"
             ) from exc
 
-        if not np.isfinite(predictions).all():
+        if not np.isfinite(log_predictions).all():
             raise XGBoostModelError(
-                "XGBoost produced non-finite predictions."
+                "XGBoost produced non-finite log-volatility predictions."
             )
 
-        if (predictions < 0).any():
-            raise XGBoostModelError(
-                "XGBoost produced negative volatility predictions."
-            )
-
-        # Volatility forecasts are standard deviations and must be positive.
-        # This affects forecasts only; observed targets are never altered.
+        # Invert the training-time log transform. Clip only to floating-point
+        # safe exponent bounds; this is a numerical guard, not a data filter.
+        predictions = np.exp(
+            np.clip(log_predictions, -700.0, 700.0)
+        )
         predictions = np.maximum(predictions, self._forecast_floor)
+
+        if not np.isfinite(predictions).all() or (predictions <= 0).any():
+            raise XGBoostModelError(
+                "XGBoost could not produce finite positive volatility forecasts."
+            )
+
         return predictions
 
     def fit_predict(

@@ -136,7 +136,9 @@ def test_xgboost_zero_forecast_is_floored_using_training_target_scale() -> None:
     model._feature_columns = ("feature",)
     model._forecast_floor = 2e-8
     model._fitted = True
-    model._model = SimpleNamespace(predict=lambda features: np.array([0.0, 0.02]))
+    model._model = SimpleNamespace(
+        predict=lambda features: np.array([-1000.0, np.log(0.02)])
+    )
 
     predictions = model.predict(pd.DataFrame({"feature": [1.0, 2.0]}))
 
