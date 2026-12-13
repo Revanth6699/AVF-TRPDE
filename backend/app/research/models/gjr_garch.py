@@ -142,6 +142,16 @@ class GJRGARCH:
                 ],
                 dtype=float,
             ),
+            np.asarray(
+                [
+                    mean_start,
+                    max(sample_variance * 0.01, 1e-10),
+                    0.04,
+                    0.08,
+                    0.82,
+                ],
+                dtype=float,
+            ),
         )
 
         fit_result = None
@@ -150,7 +160,11 @@ class GJRGARCH:
             fit_kwargs = {
                 "disp": "off",
                 "show_warning": False,
-                "options": {"maxiter": 5000, "ftol": 1e-8},
+                "options": (
+                    {"maxiter": 10000, "ftol": 1e-6}
+                    if attempt == 4
+                    else {"maxiter": 5000, "ftol": 1e-8}
+                ),
             }
             if starting_values is not None:
                 fit_kwargs["starting_values"] = starting_values
@@ -175,7 +189,7 @@ class GJRGARCH:
         if fit_result is None:
             detail = "; ".join(failures)
             raise GJRGARCHError(
-                "GJR-GARCH optimizer did not converge after 3 deterministic "
+                "GJR-GARCH optimizer did not converge after 4 deterministic "
                 f"attempts. {detail}"
             )
 
