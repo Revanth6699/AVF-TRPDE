@@ -151,10 +151,11 @@ class XGBoostVolatility:
 
         positive_targets = y[y > 0]
         if positive_targets.size:
-            # Estimate the lower bound from this training fold only. Zero
-            # targets are mapped to this floor before the log transform.
+            # Use the 1st percentile of positive targets in this training fold.
+            # This prevents near-zero forecasts from exploding standardized
+            # residuals in FHS, without looking at validation/test observations.
             self._forecast_floor = max(
-                float(np.min(positive_targets)) * 1e-6,
+                float(np.quantile(positive_targets, 0.01)),
                 float(np.sqrt(np.finfo(float).tiny)),
             )
 

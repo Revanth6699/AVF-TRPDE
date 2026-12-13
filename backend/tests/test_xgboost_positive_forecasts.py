@@ -80,3 +80,24 @@ def test_regime_xgboost_prediction_path_returns_positive_forecasts():
     assert len(forecasts) == len(features)
     assert np.isfinite(forecasts).all()
     assert (forecasts > 0).all()
+
+def test_xgboost_floor_uses_training_fold_lower_tail_only(monkeypatch):
+    features, target = _sample_data()
+    model = XGBoostVolatility(
+        XGBoostConfig(n_estimators=4, max_depth=2, random_state=17)
+    )
+
+    model.fit(features, target)
+    expected_floor = float(np.quantile(target.to_numpy(), 0.01))
+    assert np.isclose(model._forecast_floor, expected_floor)
+
+    monkeypatch.setattr(
+        model.model,
+        "predict",
+        lambda matrix: np.full(len(matrix), -100.0),
+    )
+    forecasts = model.predict(features)
+
+    assert np.allclose(forecasts, expected_floor)
+    assert np.isfinite(forecasts).all()
+
