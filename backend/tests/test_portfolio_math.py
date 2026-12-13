@@ -352,6 +352,6 @@ def test_risk_targeting_never_leverages_above_one_times_gross_exposure() -> None
     assert result.positions["weight"].max() <= 0.40 + 1e-9
 
 
-@pytest.mark.parametrize(("frequency", "expected"), [("1h", 8766), ("5m", 105192), ("1d", 365), ("1w", 52)])
+@pytest.mark.parametrize(("frequency", "expected"), [("1h", 8766), ("5m", 105192), ("1d", 365), ("1w", 52), ("daily", 365), ("hourly", 8766), ("5min", 105192)])
 def test_periods_per_year_uses_registered_dataset_frequency(frequency: str, expected: int) -> None:
     assert periods_per_year_for_frequency(frequency) == expected
