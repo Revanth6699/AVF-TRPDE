@@ -322,19 +322,19 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
             PortfolioComparisonItem(
                 strategy=strategy,
                 model=str(aligned["forecast_model"].iloc[0]),
-                total_return=performance.total_return,
+                total_return=performance.total_return if contiguous else None,
                 volatility=performance.annualized_volatility,
                 sharpe=performance.sharpe_ratio,
                 sortino=performance.sortino_ratio,
-                max_drawdown=performance.max_drawdown,
+                max_drawdown=performance.max_drawdown if contiguous else None,
                 calmar=performance.calmar_ratio if contiguous else None,
                 var_95=var95,
                 var_99=var99,
                 es_95=float(tail.mean()),
                 turnover=float(aligned["turnover"].sum()),
                 transaction_costs=float(aligned["transaction_cost"].sum()),
-                gross_pnl=float((1.0 + aligned["gross_return"]).prod() - 1.0),
-                net_pnl=wealth - 1.0,
+                gross_pnl=float((1.0 + aligned["gross_return"]).prod() - 1.0) if contiguous else None,
+                net_pnl=wealth - 1.0 if contiguous else None,
             )
         )
     return PortfolioComparisonResponse(
