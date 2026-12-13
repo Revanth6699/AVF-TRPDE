@@ -102,6 +102,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
     try:
         periods_per_year = periods_per_year_for_frequency(dataset_frequency)
         observation_interval_seconds = interval_seconds_for_frequency(dataset_frequency)
+        max_observation_gap_multiple = 3.5 if dataset_frequency.lower() in {"daily", "1d"} else 1.5
     except (PortfolioExecutionError, ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=422,
@@ -156,6 +157,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
             risk_aversion=request.risk_aversion,
             periods_per_year=periods_per_year,
             observation_interval_seconds=observation_interval_seconds,
+            max_observation_gap_multiple=max_observation_gap_multiple,
         )
     except (PortfolioExecutionError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -180,6 +182,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
             "periods_per_year": periods_per_year,
             "dataset_frequency": dataset_frequency,
             "observation_interval_seconds": observation_interval_seconds,
+            "max_observation_gap_multiple": max_observation_gap_multiple,
             "annualized_return_valid": execution.metrics.get("annualized_return_valid"),
             "sampling_gap_multiple": execution.metrics.get("sampling_gap_multiple"),
         },
@@ -316,7 +319,7 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
         contiguous = (
             interval_seconds is None
             or comparison_gaps.empty
-            or bool((comparison_gaps <= float(interval_seconds) * 1.5).all())
+            or bool((comparison_gaps <= float(interval_seconds) * float(record.get("configuration", {}).get("max_observation_gap_multiple") or 1.5)).all())
         )
         items.append(
             PortfolioComparisonItem(
