@@ -44,20 +44,36 @@ def infer_periods_per_year(timestamps: pd.Series | pd.Index) -> int:
     return max(1, int(round(seconds_per_year / median_seconds)))
 
 
-def periods_per_year_for_frequency(frequency: str) -> int:
-    """Return annualization periods from registered dataset bar frequency."""
-    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(m|min|h|d|w)\s*", str(frequency).lower())
+def interval_seconds_for_frequency(frequency: str) -> float:
+    """Convert a registered dataset frequency label into seconds per bar."""
+    normalized = str(frequency).strip().lower()
+    aliases = {
+        "minutely": 60.0,
+        "hourly": 3600.0,
+        "daily": 86400.0,
+        "weekly": 604800.0,
+        "monthly": 365.25 * 86400.0 / 12.0,
+        "yearly": 365.25 * 86400.0,
+    }
+    if normalized in aliases:
+        return aliases[normalized]
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(m|min|h|d|w)\s*", normalized)
     if match is None:
         raise PortfolioExecutionError(
-            f"Unsupported dataset frequency '{frequency}'. Expected a value such as 1h, 5m, or 1d."
+            f"Unsupported dataset frequency '{frequency}'. Expected a value such as 1h, 5min, or daily."
         )
     amount = float(match.group(1))
     unit_seconds = {"m": 60.0, "min": 60.0, "h": 3600.0, "d": 86400.0, "w": 604800.0}
     interval_seconds = amount * unit_seconds[match.group(2)]
     if not np.isfinite(interval_seconds) or interval_seconds <= 0.0:
         raise PortfolioExecutionError("Dataset frequency must be a positive interval.")
+    return interval_seconds
+
+
+def periods_per_year_for_frequency(frequency: str) -> int:
+    """Return annualization periods from registered dataset bar frequency."""
     seconds_per_year = 365.25 * 24.0 * 60.0 * 60.0
-    return max(1, int(round(seconds_per_year / interval_seconds)))
+    return max(1, int(round(seconds_per_year / interval_seconds_for_frequency(frequency))))
 
 
 def _forecast_covariance(history: pd.DataFrame, forecast_volatility: np.ndarray) -> np.ndarray:
