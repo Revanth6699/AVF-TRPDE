@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 import numpy as np
 import pandas as pd
@@ -41,6 +42,38 @@ def infer_periods_per_year(timestamps: pd.Series | pd.Index) -> int:
     median_seconds = float(intervals.median())
     seconds_per_year = 365.25 * 24.0 * 60.0 * 60.0
     return max(1, int(round(seconds_per_year / median_seconds)))
+
+
+def interval_seconds_for_frequency(frequency: str) -> float:
+    """Convert a registered dataset frequency label into seconds per bar."""
+    normalized = str(frequency).strip().lower()
+    aliases = {
+        "minutely": 60.0,
+        "hourly": 3600.0,
+        "daily": 86400.0,
+        "weekly": 604800.0,
+        "monthly": 365.25 * 86400.0 / 12.0,
+        "yearly": 365.25 * 86400.0,
+    }
+    if normalized in aliases:
+        return aliases[normalized]
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(m|min|h|d|w)\s*", normalized)
+    if match is None:
+        raise PortfolioExecutionError(
+            f"Unsupported dataset frequency '{frequency}'. Expected a value such as 1h, 5min, or daily."
+        )
+    amount = float(match.group(1))
+    unit_seconds = {"m": 60.0, "min": 60.0, "h": 3600.0, "d": 86400.0, "w": 604800.0}
+    interval_seconds = amount * unit_seconds[match.group(2)]
+    if not np.isfinite(interval_seconds) or interval_seconds <= 0.0:
+        raise PortfolioExecutionError("Dataset frequency must be a positive interval.")
+    return interval_seconds
+
+
+def periods_per_year_for_frequency(frequency: str) -> int:
+    """Return annualization periods from registered dataset bar frequency."""
+    seconds_per_year = 365.25 * 24.0 * 60.0 * 60.0
+    return max(1, int(round(seconds_per_year / interval_seconds_for_frequency(frequency))))
 
 
 def _forecast_covariance(history: pd.DataFrame, forecast_volatility: np.ndarray) -> np.ndarray:
@@ -130,6 +163,9 @@ def execute_portfolio(
     covariance_window: int = 60,
     min_covariance_observations: int = 20,
     risk_aversion: float = 3.0,
+    periods_per_year: int | None = None,
+    observation_interval_seconds: float | None = None,
+    max_observation_gap_multiple: float = 1.5,
 ) -> PortfolioExecution:
     """Execute a one-step-ahead portfolio from aligned OOS forecast records."""
     required = {"timestamp", "asset_id", "actual_return", "predicted_volatility"}
@@ -170,8 +206,23 @@ def execute_portfolio(
 
     assets = sorted(frame["asset_id"].unique().tolist())
     dates = sorted(frame["timestamp"].unique().tolist())
-    periods_per_year = infer_periods_per_year(pd.Series(dates))
+    if periods_per_year is None:
+        periods_per_year = infer_periods_per_year(pd.Series(dates))
+    if not isinstance(periods_per_year, int) or isinstance(periods_per_year, bool) or periods_per_year <= 0:
+        raise PortfolioExecutionError("periods_per_year must be a positive integer.")
+    if observation_interval_seconds is not None and (
+        not np.isfinite(observation_interval_seconds) or observation_interval_seconds <= 0
+    ):
+        raise PortfolioExecutionError("observation_interval_seconds must be positive when supplied.")
+    if not np.isfinite(max_observation_gap_multiple) or max_observation_gap_multiple < 1.0:
+        raise PortfolioExecutionError("max_observation_gap_multiple must be finite and at least 1.0.")
     periodic_volatility_target = volatility_target / np.sqrt(periods_per_year)
+    date_deltas = pd.Series(pd.to_datetime(dates, utc=True)).diff().dropna().dt.total_seconds()
+    median_observation_gap_seconds = float(date_deltas.median()) if not date_deltas.empty else None
+    is_contiguous_return_series = (
+        True if observation_interval_seconds is None else
+        bool(date_deltas.empty or (date_deltas <= observation_interval_seconds * max_observation_gap_multiple).all())
+    )
     # A one-asset Mean Variance run is supported as a degenerate baseline.
     # The fully-invested long-only constraint fixes its allocation at 100%;
     # risk aversion has no allocation effect until multiple assets are available.
@@ -219,7 +270,9 @@ def execute_portfolio(
                 # Forecast volatility is measured per observation (hourly, 5-minute, etc.),
                 # while the user-facing target is annualized. Convert the target to the
                 # same observation frequency before calculating the exposure scale.
-                proposed = base * (periodic_volatility_target / estimated_risk)
+                # Risk targeting may hold cash, but this engine does not permit leverage.
+                exposure_scale = min(periodic_volatility_target / estimated_risk, 1.0)
+                proposed = base * exposure_scale
             else:
                 expected_returns = history.mean(axis=0).reindex(assets).to_numpy(dtype=float)
                 proposed = _mean_variance_weights(
@@ -299,12 +352,29 @@ def execute_portfolio(
         return_frame["net_return"],
         periods_per_year=periods_per_year,
     )
+    # Sparse single-bar returns are not a continuous holding-period return path.
+    # Keep sample-based dispersion metrics, but suppress CAGR and Calmar.
+    sampled_observation_compound_return = performance.total_return
+    sampled_observation_max_drawdown = performance.max_drawdown
+    if not is_contiguous_return_series:
+        performance = performance.__class__(
+            total_return=None,
+            annualized_return=None,
+            annualized_volatility=performance.annualized_volatility,
+            sharpe_ratio=performance.sharpe_ratio,
+            downside_deviation=performance.downside_deviation,
+            sortino_ratio=performance.sortino_ratio,
+            max_drawdown=None,
+            calmar_ratio=None,
+        )
     losses = -return_frame["net_return"].to_numpy(dtype=float)
     var95 = float(np.quantile(losses, 0.95))
     var99 = float(np.quantile(losses, 0.99))
     tail = losses[losses >= var95]
     metrics: dict[str, float | None] = {
         "total_return": performance.total_return,
+        "sampled_observation_compound_return": sampled_observation_compound_return,
+        "sampled_observation_max_drawdown": sampled_observation_max_drawdown,
         "annualized_return": performance.annualized_return,
         "annualized_volatility": performance.annualized_volatility,
         "sharpe_ratio": performance.sharpe_ratio,
@@ -319,6 +389,16 @@ def execute_portfolio(
         "total_transaction_cost": float(return_frame["transaction_cost"].sum()),
         "transaction_cost_rate": float(transaction_cost),
         "periods_per_year": float(periods_per_year),
+        "annualized_return_valid": float(is_contiguous_return_series),
+        "sampled_return_path_only": float(not is_contiguous_return_series),
+        "observation_interval_seconds": float(observation_interval_seconds) if observation_interval_seconds is not None else None,
+        "median_observation_gap_seconds": median_observation_gap_seconds,
+        "max_observation_gap_multiple": float(max_observation_gap_multiple),
+        "sampling_gap_multiple": (
+            float(median_observation_gap_seconds / observation_interval_seconds)
+            if median_observation_gap_seconds is not None and observation_interval_seconds is not None
+            else None
+        ),
         "volatility_target_annualized": float(volatility_target),
         "volatility_target_per_period": float(periodic_volatility_target),
         "input_date_count": float(len(dates)),
@@ -333,8 +413,16 @@ def execute_portfolio(
             if strategy in {"risk_targeted", "mean_variance"}
             else None
         ),
-        "gross_pnl": float(np.prod(1.0 + return_frame["gross_return"]) - 1.0),
-        "net_pnl": float(np.prod(1.0 + return_frame["net_return"]) - 1.0),
+        "gross_pnl": (
+            float(np.prod(1.0 + return_frame["gross_return"]) - 1.0)
+            if is_contiguous_return_series else None
+        ),
+        "net_pnl": (
+            float(np.prod(1.0 + return_frame["net_return"]) - 1.0)
+            if is_contiguous_return_series else None
+        ),
+        "sampled_gross_compound_return": float(np.prod(1.0 + return_frame["gross_return"]) - 1.0),
+        "sampled_net_compound_return": float(np.prod(1.0 + return_frame["net_return"]) - 1.0),
     }
     return PortfolioExecution(
         positions=position_frame,

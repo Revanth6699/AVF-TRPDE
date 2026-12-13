@@ -5,7 +5,12 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, status
 
-from backend.app.portfolio.engine import PortfolioExecutionError, execute_portfolio
+from backend.app.portfolio.engine import (
+    PortfolioExecutionError,
+    execute_portfolio,
+    periods_per_year_for_frequency,
+    interval_seconds_for_frequency,
+)
 from backend.app.schemas.portfolio import (
     PortfolioComparisonItem,
     PortfolioComparisonResponse,
@@ -90,8 +95,19 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
     configured_dataset = experiment.get("parameters", {}).get("dataset_name")
     if configured_dataset and configured_dataset != request.dataset_name:
         raise HTTPException(status_code=409, detail="dataset_name does not match the registered experiment configuration.")
-    if request.dataset_name not in {item["name"] for item in storage.list_datasets()}:
+    dataset_record = storage.get_dataset(request.dataset_name)
+    if dataset_record is None:
         raise HTTPException(status_code=404, detail=f"Dataset '{request.dataset_name}' is not registered.")
+    dataset_frequency = str(dataset_record.get("frequency") or "").strip()
+    try:
+        periods_per_year = periods_per_year_for_frequency(dataset_frequency)
+        observation_interval_seconds = interval_seconds_for_frequency(dataset_frequency)
+        max_observation_gap_multiple = 3.5 if dataset_frequency.lower() in {"daily", "1d"} else 1.5
+    except (PortfolioExecutionError, ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Registered dataset frequency is missing or unsupported: {dataset_frequency or 'not set'}.",
+        ) from exc
 
     forecast_record = storage.get_forecast(request.experiment_name, request.model)
     if forecast_record is None:
@@ -139,6 +155,9 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
             transaction_cost=request.transaction_cost,
             covariance_window=request.covariance_window,
             risk_aversion=request.risk_aversion,
+            periods_per_year=periods_per_year,
+            observation_interval_seconds=observation_interval_seconds,
+            max_observation_gap_multiple=max_observation_gap_multiple,
         )
     except (PortfolioExecutionError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -161,6 +180,11 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
             "covariance_window": request.covariance_window,
             "risk_aversion": request.risk_aversion,
             "periods_per_year": periods_per_year,
+            "dataset_frequency": dataset_frequency,
+            "observation_interval_seconds": observation_interval_seconds,
+            "max_observation_gap_multiple": max_observation_gap_multiple,
+            "annualized_return_valid": execution.metrics.get("annualized_return_valid"),
+            "sampling_gap_multiple": execution.metrics.get("sampling_gap_multiple"),
         },
         "experiment_name": request.experiment_name,
         "dataset_name": request.dataset_name,
@@ -288,24 +312,32 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
         var99 = float(pd.Series(losses).quantile(0.99))
         tail = losses[losses >= var95]
         from backend.app.portfolio.portfolio import calculate_performance
-        performance = calculate_performance(returns)
+        periods_per_year = int(record.get("configuration", {}).get("periods_per_year") or 252)
+        performance = calculate_performance(returns, periods_per_year=periods_per_year)
+        interval_seconds = record.get("configuration", {}).get("observation_interval_seconds")
+        comparison_gaps = aligned.index.to_series().diff().dropna().dt.total_seconds()
+        contiguous = (
+            interval_seconds is None
+            or comparison_gaps.empty
+            or bool((comparison_gaps <= float(interval_seconds) * float(record.get("configuration", {}).get("max_observation_gap_multiple") or 1.5)).all())
+        )
         items.append(
             PortfolioComparisonItem(
                 strategy=strategy,
                 model=str(aligned["forecast_model"].iloc[0]),
-                total_return=performance.total_return,
+                total_return=performance.total_return if contiguous else None,
                 volatility=performance.annualized_volatility,
                 sharpe=performance.sharpe_ratio,
                 sortino=performance.sortino_ratio,
-                max_drawdown=performance.max_drawdown,
-                calmar=performance.calmar_ratio,
+                max_drawdown=performance.max_drawdown if contiguous else None,
+                calmar=performance.calmar_ratio if contiguous else None,
                 var_95=var95,
                 var_99=var99,
                 es_95=float(tail.mean()),
                 turnover=float(aligned["turnover"].sum()),
                 transaction_costs=float(aligned["transaction_cost"].sum()),
-                gross_pnl=float((1.0 + aligned["gross_return"]).prod() - 1.0),
-                net_pnl=wealth - 1.0,
+                gross_pnl=float((1.0 + aligned["gross_return"]).prod() - 1.0) if contiguous else None,
+                net_pnl=wealth - 1.0 if contiguous else None,
             )
         )
     return PortfolioComparisonResponse(
