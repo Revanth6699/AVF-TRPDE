@@ -351,15 +351,17 @@ def execute_portfolio(
     )
     # Sparse single-bar returns are not a continuous holding-period return path.
     # Keep sample-based dispersion metrics, but suppress CAGR and Calmar.
+    sampled_observation_compound_return = performance.total_return
+    sampled_observation_max_drawdown = performance.max_drawdown
     if not is_contiguous_return_series:
         performance = performance.__class__(
-            total_return=performance.total_return,
+            total_return=None,
             annualized_return=None,
             annualized_volatility=performance.annualized_volatility,
             sharpe_ratio=performance.sharpe_ratio,
             downside_deviation=performance.downside_deviation,
             sortino_ratio=performance.sortino_ratio,
-            max_drawdown=performance.max_drawdown,
+            max_drawdown=None,
             calmar_ratio=None,
         )
     losses = -return_frame["net_return"].to_numpy(dtype=float)
@@ -368,6 +370,8 @@ def execute_portfolio(
     tail = losses[losses >= var95]
     metrics: dict[str, float | None] = {
         "total_return": performance.total_return,
+        "sampled_observation_compound_return": sampled_observation_compound_return,
+        "sampled_observation_max_drawdown": sampled_observation_max_drawdown,
         "annualized_return": performance.annualized_return,
         "annualized_volatility": performance.annualized_volatility,
         "sharpe_ratio": performance.sharpe_ratio,
@@ -405,8 +409,16 @@ def execute_portfolio(
             if strategy in {"risk_targeted", "mean_variance"}
             else None
         ),
-        "gross_pnl": float(np.prod(1.0 + return_frame["gross_return"]) - 1.0),
-        "net_pnl": float(np.prod(1.0 + return_frame["net_return"]) - 1.0),
+        "gross_pnl": (
+            float(np.prod(1.0 + return_frame["gross_return"]) - 1.0)
+            if is_contiguous_return_series else None
+        ),
+        "net_pnl": (
+            float(np.prod(1.0 + return_frame["net_return"]) - 1.0)
+            if is_contiguous_return_series else None
+        ),
+        "sampled_gross_compound_return": float(np.prod(1.0 + return_frame["gross_return"]) - 1.0),
+        "sampled_net_compound_return": float(np.prod(1.0 + return_frame["net_return"]) - 1.0),
     }
     return PortfolioExecution(
         positions=position_frame,
