@@ -9,6 +9,7 @@ from backend.app.portfolio.engine import (
     PortfolioExecutionError,
     execute_portfolio,
     periods_per_year_for_frequency,
+    interval_seconds_for_frequency,
 )
 from backend.app.schemas.portfolio import (
     PortfolioComparisonItem,
@@ -100,7 +101,7 @@ def create_portfolio_analysis(request: PortfolioRequest) -> PortfolioResponse:
     dataset_frequency = str(dataset_record.get("frequency") or "").strip()
     try:
         periods_per_year = periods_per_year_for_frequency(dataset_frequency)
-        observation_interval_seconds = pd.to_timedelta(dataset_frequency).total_seconds()
+        observation_interval_seconds = interval_seconds_for_frequency(dataset_frequency)
     except (PortfolioExecutionError, ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=422,
