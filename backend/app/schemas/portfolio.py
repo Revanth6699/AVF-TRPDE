@@ -98,11 +98,11 @@ class PortfolioComparisonItem(BaseModel):
     strategy: str = Field(min_length=1)
     model: str = Field(min_length=1)
 
-    total_return: float
+    total_return: float | None
     volatility: float = Field(ge=0.0)
     sharpe: float | None
     sortino: float | None
-    max_drawdown: float
+    max_drawdown: float | None
     calmar: float | None
 
     var_95: float
@@ -111,8 +111,8 @@ class PortfolioComparisonItem(BaseModel):
 
     turnover: float = Field(ge=0.0)
     transaction_costs: float = Field(ge=0.0)
-    gross_pnl: float
-    net_pnl: float
+    gross_pnl: float | None
+    net_pnl: float | None
 
 
 class PortfolioComparisonResponse(BaseModel):
