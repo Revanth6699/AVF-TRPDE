@@ -142,6 +142,19 @@ class GJRGARCH:
                 ],
                 dtype=float,
             ),
+            # A lower-persistence admissible start is useful when the
+            # likelihood surface is poorly conditioned near the default
+            # high-persistence initialization.
+            np.asarray(
+                [
+                    mean_start,
+                    max(sample_variance * 0.01, 1e-10),
+                    0.04,
+                    0.08,
+                    0.82,
+                ],
+                dtype=float,
+            ),
         )
 
         fit_result = None
@@ -150,7 +163,13 @@ class GJRGARCH:
             fit_kwargs = {
                 "disp": "off",
                 "show_warning": False,
-                "options": {"maxiter": 5000, "ftol": 1e-8},
+                "options": {
+                    "maxiter": 10_000 if attempt == 4 else 5_000,
+                    # Use a modestly relaxed stopping tolerance only for the
+                    # final deterministic retry; convergence_flag must still
+                    # be zero before a fit is accepted.
+                    "ftol": 1e-6 if attempt == 4 else 1e-8,
+                },
             }
             if starting_values is not None:
                 fit_kwargs["starting_values"] = starting_values
@@ -175,7 +194,7 @@ class GJRGARCH:
         if fit_result is None:
             detail = "; ".join(failures)
             raise GJRGARCHError(
-                "GJR-GARCH optimizer did not converge after 3 deterministic "
+                "GJR-GARCH optimizer did not converge after 4 deterministic "
                 f"attempts. {detail}"
             )
 
