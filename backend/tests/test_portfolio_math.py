@@ -332,8 +332,17 @@ def test_dataset_frequency_controls_annualization_independently_of_sparse_foreca
     assert result.metrics["sampled_observation_compound_return"] is not None
     assert result.metrics["sampled_observation_max_drawdown"] is not None
     assert result.metrics["calmar_ratio"] is None
+    # Single-bar samples separated by 61 hours cannot be annualized as if
+    # each sample were one consecutive hourly return.
+    assert result.metrics["annualized_volatility"] is None
+    assert result.metrics["sharpe_ratio"] is None
+    assert result.metrics["downside_deviation"] is None
+    assert result.metrics["sortino_ratio"] is None
     assert result.metrics["annualized_return_valid"] == 0.0
     assert result.metrics["sampling_gap_multiple"] == pytest.approx(61.0)
+    assert result.returns["cash_weight"].to_numpy() == pytest.approx(
+        1.0 - result.returns["net_exposure"].to_numpy()
+    )
 
 
 def test_risk_targeting_never_leverages_above_one_times_gross_exposure() -> None:
@@ -356,6 +365,51 @@ def test_risk_targeting_never_leverages_above_one_times_gross_exposure() -> None
     assert (weight_sums <= 1.0 + 1e-9).all()
     assert (weight_sums > 0.0).all()
     assert result.positions["weight"].max() <= 0.40 + 1e-9
+    np.testing.assert_allclose(
+        result.returns["cash_weight"].to_numpy(),
+        1.0 - weight_sums.to_numpy(),
+        atol=1e-9,
+    )
+    assert result.metrics["mean_cash_weight"] == pytest.approx(
+        result.returns["cash_weight"].mean()
+    )
+
+
+def test_mean_variance_is_long_only_fully_invested_and_respects_position_caps() -> None:
+    timestamps = pd.date_range("2024-01-01", periods=40, freq="h", tz="UTC")
+    asset_ids = ["A", "B", "C", "D", "E"]
+    rows = []
+    for t, timestamp in enumerate(timestamps):
+        for index, asset in enumerate(asset_ids):
+            # Distinct, non-constant return histories keep the covariance matrix estimable.
+            value = 0.0002 * np.sin((t + 1) * (index + 1) / 7.0) + (index - 2) * 0.00001
+            rows.append({
+                "timestamp": timestamp,
+                "asset_id": asset,
+                "actual_return": value,
+                "predicted_volatility": 0.01 + index * 0.0005,
+            })
+    result = execute_portfolio(
+        pd.DataFrame(rows),
+        strategy="mean_variance",
+        volatility_target=0.10,
+        max_position=0.40,
+        max_turnover=1.0,
+        transaction_cost=0.0,
+        covariance_window=30,
+        risk_aversion=3.0,
+        periods_per_year=8766,
+        observation_interval_seconds=3600.0,
+    )
+    weights = result.positions.pivot(
+        index="timestamp", columns="asset_id", values="weight"
+    )
+    np.testing.assert_allclose(weights.sum(axis=1).to_numpy(), 1.0, atol=1e-7)
+    assert (weights.to_numpy() >= -1e-10).all()
+    assert (weights.to_numpy() <= 0.40 + 1e-9).all()
+    assert result.returns["cash_weight"].to_numpy() == pytest.approx(
+        np.zeros(result.observation_count), abs=1e-8
+    )
 
 
 @pytest.mark.parametrize(("frequency", "expected"), [("1h", 8766), ("5m", 105192), ("1d", 365), ("1w", 52), ("daily", 365), ("hourly", 8766), ("5min", 105192)])

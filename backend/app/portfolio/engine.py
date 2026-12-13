@@ -319,6 +319,9 @@ def execute_portfolio(
                 "transaction_cost": cost,
                 "gross_exposure": float(np.abs(proposed).sum()),
                 "net_exposure": float(proposed.sum()),
+                # Long-only portfolios keep any unallocated capital in cash.
+                # Cash earns zero in this engine and is included in exposure accounting.
+                "cash_weight": float(max(0.0, 1.0 - proposed.sum())),
                 "predicted_volatility": (
                     float(np.sqrt(max(proposed @ covariance @ proposed, 0.0)))
                     if strategy in {"risk_targeted", "mean_variance"}
@@ -360,10 +363,12 @@ def execute_portfolio(
         performance = performance.__class__(
             total_return=None,
             annualized_return=None,
-            annualized_volatility=performance.annualized_volatility,
-            sharpe_ratio=performance.sharpe_ratio,
-            downside_deviation=performance.downside_deviation,
-            sortino_ratio=performance.sortino_ratio,
+            # The stored returns are isolated single-bar samples, not consecutive
+            # holding-period returns. Annualized dispersion and ratios would be false.
+            annualized_volatility=None,
+            sharpe_ratio=None,
+            downside_deviation=None,
+            sortino_ratio=None,
             max_drawdown=None,
             calmar_ratio=None,
         )
@@ -413,6 +418,10 @@ def execute_portfolio(
             if strategy in {"risk_targeted", "mean_variance"}
             else None
         ),
+        "mean_gross_exposure": float(return_frame["gross_exposure"].mean()),
+        "mean_net_exposure": float(return_frame["net_exposure"].mean()),
+        "mean_cash_weight": float(return_frame["cash_weight"].mean()),
+        "max_cash_weight": float(return_frame["cash_weight"].max()),
         "gross_pnl": (
             float(np.prod(1.0 + return_frame["gross_return"]) - 1.0)
             if is_contiguous_return_series else None
