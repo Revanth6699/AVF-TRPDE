@@ -420,16 +420,49 @@ class HMMRegimeDetector:
                         "non-finite."
                     )
 
+                spectral_scale = max(
+                    1.0,
+                    float(np.max(np.abs(eigenvalues))),
+                )
+                numerical_floor = (
+                    np.finfo(float).eps
+                    * spectral_scale
+                    * max(100.0, 100.0 * covariance.shape[0])
+                )
+                effective_floor = max(
+                    floor,
+                    numerical_floor,
+                )
                 eigenvalues = np.maximum(
                     eigenvalues,
-                    floor,
+                    effective_floor,
                 )
 
-                covariances[state] = (
+                regularized = (
                     eigenvectors
                     @ np.diag(eigenvalues)
                     @ eigenvectors.T
                 )
+                regularized = (
+                    regularized + regularized.T
+                ) * 0.5
+
+                minimum_eigenvalue = float(
+                    np.linalg.eigvalsh(regularized).min()
+                )
+                if minimum_eigenvalue <= 0.0:
+                    regularized += np.eye(
+                        regularized.shape[0]
+                    ) * (
+                        effective_floor
+                        - minimum_eigenvalue
+                        + effective_floor
+                    )
+                    regularized = (
+                        regularized + regularized.T
+                    ) * 0.5
+
+                covariances[state] = regularized
 
         else:
             raise HMMError(
