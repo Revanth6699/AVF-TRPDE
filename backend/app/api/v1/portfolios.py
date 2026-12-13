@@ -67,6 +67,15 @@ def _validate_request(request: PortfolioRequest) -> tuple[pd.Timestamp, pd.Times
     return start, end, assets
 
 
+def _comparison_risk_metrics(performance, *, contiguous: bool) -> dict[str, float | None]:
+    """Suppress annualized risk metrics when sampled returns are not contiguous."""
+    return {
+        "volatility": performance.annualized_volatility if contiguous else None,
+        "sharpe": performance.sharpe_ratio if contiguous else None,
+        "sortino": performance.sortino_ratio if contiguous else None,
+    }
+
+
 def _response(record: dict) -> PortfolioResponse:
     return PortfolioResponse(
         experiment_name=record["experiment_name"],
@@ -326,9 +335,9 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
                 strategy=strategy,
                 model=str(aligned["forecast_model"].iloc[0]),
                 total_return=performance.total_return if contiguous else None,
-                volatility=performance.annualized_volatility,
-                sharpe=performance.sharpe_ratio,
-                sortino=performance.sortino_ratio,
+                volatility=_comparison_risk_metrics(performance, contiguous=contiguous)["volatility"],
+                sharpe=_comparison_risk_metrics(performance, contiguous=contiguous)["sharpe"],
+                sortino=_comparison_risk_metrics(performance, contiguous=contiguous)["sortino"],
                 max_drawdown=performance.max_drawdown if contiguous else None,
                 calmar=performance.calmar_ratio if contiguous else None,
                 var_95=var95,
