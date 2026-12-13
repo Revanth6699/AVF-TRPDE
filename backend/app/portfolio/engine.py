@@ -165,6 +165,7 @@ def execute_portfolio(
     risk_aversion: float = 3.0,
     periods_per_year: int | None = None,
     observation_interval_seconds: float | None = None,
+    max_observation_gap_multiple: float = 1.5,
 ) -> PortfolioExecution:
     """Execute a one-step-ahead portfolio from aligned OOS forecast records."""
     required = {"timestamp", "asset_id", "actual_return", "predicted_volatility"}
@@ -213,12 +214,14 @@ def execute_portfolio(
         not np.isfinite(observation_interval_seconds) or observation_interval_seconds <= 0
     ):
         raise PortfolioExecutionError("observation_interval_seconds must be positive when supplied.")
+    if not np.isfinite(max_observation_gap_multiple) or max_observation_gap_multiple < 1.0:
+        raise PortfolioExecutionError("max_observation_gap_multiple must be finite and at least 1.0.")
     periodic_volatility_target = volatility_target / np.sqrt(periods_per_year)
     date_deltas = pd.Series(pd.to_datetime(dates, utc=True)).diff().dropna().dt.total_seconds()
     median_observation_gap_seconds = float(date_deltas.median()) if not date_deltas.empty else None
     is_contiguous_return_series = (
         True if observation_interval_seconds is None else
-        bool(date_deltas.empty or (date_deltas <= observation_interval_seconds * 1.5).all())
+        bool(date_deltas.empty or (date_deltas <= observation_interval_seconds * max_observation_gap_multiple).all())
     )
     # A one-asset Mean Variance run is supported as a degenerate baseline.
     # The fully-invested long-only constraint fixes its allocation at 100%;
@@ -390,6 +393,7 @@ def execute_portfolio(
         "sampled_return_path_only": float(not is_contiguous_return_series),
         "observation_interval_seconds": float(observation_interval_seconds) if observation_interval_seconds is not None else None,
         "median_observation_gap_seconds": median_observation_gap_seconds,
+        "max_observation_gap_multiple": float(max_observation_gap_multiple),
         "sampling_gap_multiple": (
             float(median_observation_gap_seconds / observation_interval_seconds)
             if median_observation_gap_seconds is not None and observation_interval_seconds is not None
