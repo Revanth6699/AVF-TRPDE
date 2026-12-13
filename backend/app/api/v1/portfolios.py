@@ -281,8 +281,10 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
     # Compare the latest immutable run for each strategy, not every historical version.
     records.sort(key=lambda item: str(item.get("created_at", "")), reverse=True)
     frames: dict[str, pd.DataFrame] = {}
+    frame_configurations: dict[str, dict] = {}
     for record in records:
-        if record["strategy"] in frames:
+        strategy = record["strategy"]
+        if strategy in frames:
             continue
         series = pd.DataFrame(record.get("return_series", []))
         if series.empty or not {"timestamp", "net_return", "gross_return", "forecast_model"} <= set(series.columns):
@@ -299,7 +301,8 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
             end_utc,
             inclusive="both",
         )]
-        frames[record["strategy"]] = series.set_index("timestamp")
+        frames[strategy] = series.set_index("timestamp")
+        frame_configurations[strategy] = record.get("configuration", {})
     if not frames:
         raise HTTPException(status_code=409, detail="Stored portfolios have no return series in the requested date range.")
     common = set.intersection(*(set(frame.index) for frame in frames.values()))
@@ -321,14 +324,15 @@ def compare_portfolios(request: PortfolioRequest) -> PortfolioComparisonResponse
         var99 = float(pd.Series(losses).quantile(0.99))
         tail = losses[losses >= var95]
         from backend.app.portfolio.portfolio import calculate_performance
-        periods_per_year = int(record.get("configuration", {}).get("periods_per_year") or 252)
+        configuration = frame_configurations[strategy]
+        periods_per_year = int(configuration.get("periods_per_year") or 252)
         performance = calculate_performance(returns, periods_per_year=periods_per_year)
-        interval_seconds = record.get("configuration", {}).get("observation_interval_seconds")
+        interval_seconds = configuration.get("observation_interval_seconds")
         comparison_gaps = aligned.index.to_series().diff().dropna().dt.total_seconds()
         contiguous = (
             interval_seconds is None
             or comparison_gaps.empty
-            or bool((comparison_gaps <= float(interval_seconds) * float(record.get("configuration", {}).get("max_observation_gap_multiple") or 1.5)).all())
+            or bool((comparison_gaps <= float(interval_seconds) * float(configuration.get("max_observation_gap_multiple") or 1.5)).all())
         )
         items.append(
             PortfolioComparisonItem(

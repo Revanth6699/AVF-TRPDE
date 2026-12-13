@@ -398,7 +398,7 @@ export default function Portfolios() {
           </div>
           <div className="table-wrap"><table className="data-table">
             <thead><tr><th>Strategy</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th><th>VaR 95</th><th>ES 95</th><th>Turnover</th><th>Costs</th></tr></thead>
-            <tbody>{comparison.strategies.map((item) => <tr key={item.strategy}><td>{item.strategy}</td><td>{item.total_return === null ? "—" : `${(item.total_return * 100).toFixed(2)}%`}</td><td>{item.volatility.toFixed(4)}</td><td>{item.sharpe === null ? "—" : item.sharpe.toFixed(3)}</td><td>{item.max_drawdown === null ? "—" : `${(item.max_drawdown * 100).toFixed(2)}%`}</td><td>{item.var_95.toFixed(4)}</td><td>{item.es_95.toFixed(4)}</td><td>{item.turnover.toFixed(3)}</td><td>{item.transaction_costs.toFixed(4)}</td></tr>)}</tbody>
+            <tbody>{comparison.strategies.map((item) => <tr key={item.strategy}><td>{item.strategy}</td><td>{item.total_return === null ? "—" : `${(item.total_return * 100).toFixed(2)}%`}</td><td>{item.volatility === null ? "—" : item.volatility.toFixed(4)}</td><td>{item.sharpe === null ? "—" : item.sharpe.toFixed(3)}</td><td>{item.max_drawdown === null ? "—" : `${(item.max_drawdown * 100).toFixed(2)}%`}</td><td>{item.var_95.toFixed(4)}</td><td>{item.es_95.toFixed(4)}</td><td>{item.turnover.toFixed(3)}</td><td>{item.transaction_costs.toFixed(4)}</td></tr>)}</tbody>
           </table></div>
           <p className="forecast-scope-hint">These are historical backtest outputs returned by the portfolio engine, not expected returns.</p>
         </section>

@@ -44,11 +44,11 @@ export interface PortfolioComparisonItem {
   strategy: PortfolioStrategy;
   model: ForecastModel;
   total_return: number | null;
-  volatility: number;
-  sharpe: number;
-  sortino: number;
+  volatility: number | null;
+  sharpe: number | null;
+  sortino: number | null;
   max_drawdown: number | null;
-  calmar: number;
+  calmar: number | null;
   var_95: number;
   var_99: number;
   es_95: number;

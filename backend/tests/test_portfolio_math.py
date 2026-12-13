@@ -15,6 +15,7 @@ from backend.app.portfolio.engine import (
     periods_per_year_for_frequency,
 )
 from backend.app.api.v1.portfolios import _comparison_risk_metrics
+from backend.app.schemas.portfolio import PortfolioComparisonItem
 from backend.app.portfolio.portfolio import (
     PortfolioError,
     calculate_performance,
@@ -433,3 +434,27 @@ def test_portfolio_comparison_suppresses_annualized_metrics_for_sampled_returns(
 
     contiguous = _comparison_risk_metrics(performance, contiguous=True)
     assert contiguous == {"volatility": 0.42, "sharpe": 1.25, "sortino": 1.8}
+
+
+
+def test_portfolio_comparison_schema_accepts_unavailable_annualized_metrics() -> None:
+    item = PortfolioComparisonItem(
+        strategy="risk_targeted",
+        model="EWMA",
+        total_return=None,
+        volatility=None,
+        sharpe=None,
+        sortino=None,
+        max_drawdown=None,
+        calmar=None,
+        var_95=0.02,
+        var_99=0.03,
+        es_95=0.025,
+        turnover=0.1,
+        transaction_costs=0.001,
+        gross_pnl=None,
+        net_pnl=None,
+    )
+    assert item.volatility is None
+    assert item.sharpe is None
+    assert item.sortino is None

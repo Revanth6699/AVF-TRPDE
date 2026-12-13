@@ -99,7 +99,7 @@ class PortfolioComparisonItem(BaseModel):
     model: str = Field(min_length=1)
 
     total_return: float | None
-    volatility: float = Field(ge=0.0)
+    volatility: float | None = Field(default=None, ge=0.0)
     sharpe: float | None
     sortino: float | None
     max_drawdown: float | None
