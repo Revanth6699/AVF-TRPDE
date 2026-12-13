@@ -16,7 +16,7 @@ class HMMConfig:
     """Configuration for the Gaussian HMM regime detector."""
 
     n_components: int
-    covariance_type: str = "full"
+    covariance_type: str = "diag"
     n_iter: int = 300
     tol: float = 1e-4
     random_state: int = 42

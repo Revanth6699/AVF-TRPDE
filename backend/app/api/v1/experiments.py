@@ -302,7 +302,7 @@ def _build_model_parameters(
         covariance_type=str(
             parameters.get(
                 "hmm_covariance_type",
-                "full",
+                "diag",
             )
         ),
         n_iter=_parameter_int(
