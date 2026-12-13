@@ -398,7 +398,7 @@ export default function Portfolios() {
           </div>
           <div className="table-wrap"><table className="data-table">
             <thead><tr><th>Strategy</th><th>Total return</th><th>Volatility</th><th>Sharpe</th><th>Max drawdown</th><th>VaR 95</th><th>ES 95</th><th>Turnover</th><th>Costs</th></tr></thead>
-            <tbody>{comparison.strategies.map((item) => <tr key={item.strategy}><td>{item.strategy}</td><td>{(item.total_return * 100).toFixed(2)}%</td><td>{item.volatility.toFixed(4)}</td><td>{item.sharpe.toFixed(3)}</td><td>{(item.max_drawdown * 100).toFixed(2)}%</td><td>{item.var_95.toFixed(4)}</td><td>{item.es_95.toFixed(4)}</td><td>{item.turnover.toFixed(3)}</td><td>{item.transaction_costs.toFixed(4)}</td></tr>)}</tbody>
+            <tbody>{comparison.strategies.map((item) => <tr key={item.strategy}><td>{item.strategy}</td><td>{item.total_return === null ? "—" : `${(item.total_return * 100).toFixed(2)}%`}</td><td>{item.volatility.toFixed(4)}</td><td>{item.sharpe === null ? "—" : item.sharpe.toFixed(3)}</td><td>{item.max_drawdown === null ? "—" : `${(item.max_drawdown * 100).toFixed(2)}%`}</td><td>{item.var_95.toFixed(4)}</td><td>{item.es_95.toFixed(4)}</td><td>{item.turnover.toFixed(3)}</td><td>{item.transaction_costs.toFixed(4)}</td></tr>)}</tbody>
           </table></div>
           <p className="forecast-scope-hint">These are historical backtest outputs returned by the portfolio engine, not expected returns.</p>
         </section>
@@ -572,6 +572,11 @@ export default function Portfolios() {
                   the backend.
                 </span>
               </div>
+              {Number(selected.performance?.sampled_return_path_only ?? 0) === 1 && (
+                <div className="form-error">
+                  Forecasts are sampled every {Number(selected.performance?.sampling_gap_multiple ?? 0).toFixed(1)} dataset bars. These are isolated single-bar returns, not a continuous portfolio return path. Total return, CAGR, P&amp;L and maximum drawdown are therefore withheld; sample-compounded diagnostics are shown separately. Annualized volatility and Sharpe/Sortino use the registered dataset bar frequency.
+                </div>
+              )}
               {selected.strategy === "risk_targeted" &&
                 selected.performance?.mean_forecasted_annualized_volatility === undefined && (
                   <div className="form-error">
@@ -604,6 +609,8 @@ export default function Portfolios() {
                   <div className="position-list">
                     {[
                       ["Total return", "total_return"],
+                      ["Sample-compounded return (diagnostic only)", "sampled_observation_compound_return"],
+                      ["Sampled max drawdown (diagnostic only)", "sampled_observation_max_drawdown"],
                       ["Annualized return", "annualized_return"],
                       ["Annualized volatility", "annualized_volatility"],
                       ["Annualized forecast volatility", "mean_forecasted_annualized_volatility"],
