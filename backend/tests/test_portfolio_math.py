@@ -14,6 +14,7 @@ from backend.app.portfolio.engine import (
     infer_periods_per_year,
     periods_per_year_for_frequency,
 )
+from backend.app.api.v1.portfolios import _comparison_risk_metrics
 from backend.app.portfolio.portfolio import (
     PortfolioError,
     calculate_performance,
@@ -415,3 +416,20 @@ def test_mean_variance_is_long_only_fully_invested_and_respects_position_caps() 
 @pytest.mark.parametrize(("frequency", "expected"), [("1h", 8766), ("5m", 105192), ("1d", 365), ("1w", 52), ("daily", 365), ("hourly", 8766), ("5min", 105192)])
 def test_periods_per_year_uses_registered_dataset_frequency(frequency: str, expected: int) -> None:
     assert periods_per_year_for_frequency(frequency) == expected
+
+
+
+def test_portfolio_comparison_suppresses_annualized_metrics_for_sampled_returns() -> None:
+    from types import SimpleNamespace
+
+    performance = SimpleNamespace(
+        annualized_volatility=0.42,
+        sharpe_ratio=1.25,
+        sortino_ratio=1.8,
+    )
+
+    sampled = _comparison_risk_metrics(performance, contiguous=False)
+    assert sampled == {"volatility": None, "sharpe": None, "sortino": None}
+
+    contiguous = _comparison_risk_metrics(performance, contiguous=True)
+    assert contiguous == {"volatility": 0.42, "sharpe": 1.25, "sortino": 1.8}
