@@ -552,3 +552,48 @@ table { width: 100%; border-collapse: collapse; }
   background-image: none !important;
   border-color: var(--border) !important;
 }
+
+/* Heading rhythm — lighter hierarchy with more comfortable line spacing */
+.page h1,
+.page-header h1 {
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: -.028em;
+}
+
+.page h2 {
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -.022em;
+}
+
+.page h3,
+.page h4 {
+  font-weight: 550;
+  line-height: 1.42;
+  letter-spacing: -.012em;
+}
+
+.terminal-heading h1 {
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -.04em;
+}
+
+.terminal-section-head h2 {
+  font-weight: 650;
+  line-height: 1.38;
+}
+
+.experiment-results-heading h2,
+.portfolio-comparison-panel h2 {
+  font-weight: 600;
+  line-height: 1.38;
+}
+
+.experiment-interpretation h3,
+.experiment-results-section h3 {
+  font-weight: 600;
+  line-height: 1.42;
+}
+
