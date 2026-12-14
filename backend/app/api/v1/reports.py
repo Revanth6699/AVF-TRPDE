@@ -85,12 +85,38 @@ def _json_safe(value: Any) -> Any:
 
 
 def _sample_path_metrics(returns: pd.Series) -> tuple[float | None, float | None]:
-    """Summarize sampled observations without implying a continuous hourly path."""
+    """Summarize saved return observations, including initial capital in drawdown."""
     values = pd.to_numeric(returns, errors="coerce").dropna()
     if values.empty or (values <= -1.0).any():
         return None, None
-    wealth = (1.0 + values).cumprod()
-    return float(wealth.iloc[-1] - 1.0), float((wealth / wealth.cummax() - 1.0).min())
+    wealth = np.concatenate(([1.0], (1.0 + values.to_numpy(dtype=float)).cumprod()))
+    running_peak = np.maximum.accumulate(wealth)
+    drawdowns = wealth / running_peak - 1.0
+    return float(wealth[-1] - 1.0), float(np.min(drawdowns))
+
+
+def _sample_path_drawdown_details(frame: pd.DataFrame) -> tuple[float | None, str | None, str | None, str | None]:
+    """Return sampled-path MDD and its observed peak, trough and recovery timestamps."""
+    ordered = frame.sort_values("timestamp").reset_index(drop=True)
+    values = pd.to_numeric(ordered["net_return"], errors="coerce").to_numpy(dtype=float)
+    if values.size == 0 or not np.isfinite(values).all() or (values <= -1.0).any():
+        return None, None, None, None
+    wealth = np.concatenate(([1.0], (1.0 + values).cumprod()))
+    running_peak = np.maximum.accumulate(wealth)
+    drawdowns = wealth / running_peak - 1.0
+    trough_index = int(np.argmin(drawdowns))
+    if trough_index == 0:
+        return 0.0, None, None, None
+    peak_index = int(np.argmax(wealth[:trough_index + 1]))
+    peak_timestamp = "initial capital" if peak_index == 0 else pd.Timestamp(ordered.loc[peak_index - 1, "timestamp"]).isoformat()
+    trough_timestamp = pd.Timestamp(ordered.loc[trough_index - 1, "timestamp"]).isoformat()
+    peak_value = float(wealth[peak_index])
+    recovery_timestamp = None
+    for index in range(trough_index + 1, len(wealth)):
+        if wealth[index] >= peak_value:
+            recovery_timestamp = pd.Timestamp(ordered.loc[index - 1, "timestamp"]).isoformat()
+            break
+    return float(drawdowns[trough_index]), peak_timestamp, trough_timestamp, recovery_timestamp
 
 
 def _build_var_backtest_lines(record: dict[str, Any], frame: pd.DataFrame) -> list[str]:
@@ -358,7 +384,11 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
 
             sampled_only = bool(metrics.get("sampled_return_path_only"))
             full_compound = metrics.get("sampled_observation_compound_return")
-            full_drawdown = metrics.get("sampled_observation_max_drawdown")
+            # Recalculate drawdown from the immutable saved return series. Older
+            # portfolio records may have null or missing drawdown fields.
+            full_drawdown, peak_timestamp, trough_timestamp, recovery_timestamp = (
+                _sample_path_drawdown_details(full_frame)
+            )
             if sampled_only:
                 if full_compound is None:
                     full_compound = metrics.get("sampled_net_compound_return")
@@ -384,6 +414,13 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
                 f"{window_metric_label} max drawdown={window_drawdown}"
                 f"{gap_label}{provenance_note}"
             )
+            if full_drawdown is not None:
+                recovery_label = recovery_timestamp or "not recovered by final saved observation"
+                lines.append(
+                    f"  Drawdown path ({strategy} / {model}): peak={peak_timestamp or 'initial capital'}; "
+                    f"trough={trough_timestamp or 'initial capital'}; recovery={recovery_label}. "
+                    "This is calculated across saved observations only."
+                )
 
         if portfolio_records:
             lines.insert(
