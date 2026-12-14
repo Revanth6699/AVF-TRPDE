@@ -10744,9 +10744,20 @@ tr:hover td { background: var(--surface-hover); }
 .risk-table-scroll {
   width: 100%;
   max-width: 100%;
-  overflow-x: auto;
+  max-height: 248px;
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 5px;
+  scrollbar-gutter: stable;
+}
+.risk-backtest-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.risk-backtest-table tbody tr {
+  height: 39px;
 }
 .risk-backtest-table {
   width: 100%;
