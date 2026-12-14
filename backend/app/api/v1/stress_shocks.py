@@ -41,6 +41,14 @@ def run_portfolio_shocks(request: StressShockRequest) -> dict:
     """Apply explicit parallel portfolio-level shocks to the saved portfolio NAV."""
     portfolio = storage.get_portfolio(request.experiment_name, request.strategy)
     if portfolio is None or portfolio.get("status") != "completed":
+        # Current executions are persisted as immutable portfolio_runs. The
+        # legacy portfolio_results table is retained for backward compatibility.
+        matching_runs = [
+            item for item in storage.list_portfolio_runs(request.experiment_name)
+            if item.get("strategy") == request.strategy and item.get("status") == "completed"
+        ]
+        portfolio = matching_runs[0] if matching_runs else None
+    if portfolio is None:
         raise HTTPException(status_code=404, detail="Completed portfolio execution was not found.")
     series = portfolio.get("return_series") or []
     if not series:
