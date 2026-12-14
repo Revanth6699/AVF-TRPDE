@@ -12,7 +12,9 @@ AVF-TRPDE is a quantitative-finance research application for studying market vol
 
 ## Screenshot
 
-![AVF-TRPDE application dashboard](https://image.thum.io/get/width/1440/crop/900/noanimate/https://avf-trpde.vercel.app/)
+![AVF-TRPDE overview dashboard](Results/Overview.png)
+
+See the [research results and model evaluation](Results/results.md) for benchmark metrics, model comparisons, tail-risk estimates, portfolio coverage and stress-testing notes.
 
 ## What does it do?
 
