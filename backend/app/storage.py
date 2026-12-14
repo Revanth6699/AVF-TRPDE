@@ -1606,6 +1606,30 @@ class SupabaseDuckDBStorage(DuckDBStorage):
         self._persist_result("stress", record, "strategy", upsert=True)
         super().upsert_stress_result(record)
 
+    def get_report(self, experiment_name: str, report_type: str) -> dict[str, Any] | None:
+        if not self._supabase_enabled:
+            return super().get_report(experiment_name, report_type)
+        rows = self._rest(
+            "GET", "avf_reports",
+            params={
+                "select": "record",
+                "experiment_name": f"eq.{experiment_name}",
+                "report_type": f"eq.{report_type}",
+                "limit": "1",
+            },
+        ).json()
+        record = rows[0].get("record") if rows else None
+        return dict(record) if isinstance(record, dict) else None
+
+    def list_reports(self, experiment_name: str | None = None) -> list[dict[str, Any]]:
+        if not self._supabase_enabled:
+            return super().list_reports(experiment_name)
+        params: dict[str, str] = {"select": "record", "order": "created_at.asc"}
+        if experiment_name is not None:
+            params["experiment_name"] = f"eq.{experiment_name}"
+        rows = self._rest("GET", "avf_reports", params=params).json()
+        return [dict(item["record"]) for item in rows if isinstance(item.get("record"), dict) and item["record"]]
+
     def save_report(self, record: dict[str, Any]) -> None:
         self._persist_report(record)
         super().save_report(record)
