@@ -50,6 +50,8 @@ class ReportResponse(BaseModel):
 
     status: str
 
+    request: ReportRequest | None = None
+
 
 class ResearchConclusion(BaseModel):
     """Structured research conclusion."""
