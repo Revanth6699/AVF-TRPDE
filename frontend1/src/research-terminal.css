@@ -597,3 +597,41 @@ table { width: 100%; border-collapse: collapse; }
   line-height: 1.42;
 }
 
+
+
+/* Heading rhythm: lighter weights and more readable line spacing. */
+.page-header h1,
+.page h1,
+.module-header h1 {
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+
+.page h2,
+.terminal-section-head h2 {
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+}
+
+.page h3 {
+  font-weight: 550;
+  line-height: 1.42;
+  letter-spacing: -0.01em;
+}
+
+.terminal-heading h1 {
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+}
+
+.terminal-heading p,
+.page-description {
+  line-height: 1.7;
+}
+
+.page-header {
+  margin-bottom: 26px;
+}
