@@ -214,6 +214,19 @@ function htmlText(content: string): string {
   return output.join("");
 }
 
+function cleanPdfNotes(title: string, notes: string[]): string[] {
+  const seen = new Set<string>();
+  return notes
+    .map((note) => note.trim())
+    .filter(Boolean)
+    .filter((note) => {
+      if (seen.has(note)) return false;
+      seen.add(note);
+      if (title === "Portfolio results" && /^(Drawdown path|Attribution check:|Attribution coverage warning:)/i.test(note)) return false;
+      return true;
+    });
+}
+
 function downloadReportPdf(report: ReportResponse, request: ReportRequest) {
   const printWindow = window.open("", "_blank");
   if (!printWindow) { window.alert("Allow pop-ups for this site to download the report as PDF."); return; }
@@ -222,15 +235,15 @@ function downloadReportPdf(report: ReportResponse, request: ReportRequest) {
     let body = "";
     if (parsed.kind === "table" && parsed.headers && parsed.rows) {
       body = htmlTable(parsed.headers, parsed.rows);
-      if (parsed.notes?.length) body += '<div class="notes">' + htmlText(parsed.notes.join("\n")) + "</div>";
+      const pdfNotes = cleanPdfNotes(section.title, parsed.notes ?? []);
+      if (pdfNotes.length) body += '<div class="notes">' + htmlText(pdfNotes.join("\n")) + "</div>";
     } else if (parsed.kind === "stats" && parsed.stats) {
       body = Object.entries(parsed.stats).map(([asset, result]) => {
         const rows = Object.entries(result.model_metrics ?? {}).map(([model, metrics]) => [model, formatValue(metrics.MAE?.value, 6), formatValue(metrics.RMSE?.value, 6), formatValue(metrics.QLIKE?.value, 6), String(result.observation_counts?.[model] ?? "—")]);
         return "<h3>" + escapeHtml(asset) + "</h3>" + htmlTable(["Model", "MAE", "RMSE", "QLIKE", "N"], rows);
       }).join("");
     } else body = htmlText(parsed.text ?? section.content);
-    const metrics = Object.entries(section.metrics ?? {}).map(([key, value]) => "<span><b>" + escapeHtml(key.replaceAll("_", " ")) + "</b>" + escapeHtml(formatMetric(value)) + "</span>").join("");
-    return '<section><div class="kicker">SECTION ' + String(index + 1).padStart(2, "0") + "</div><h2>" + escapeHtml(section.title) + "</h2>" + body + (metrics ? '<div class="metrics">' + metrics + "</div>" : "") + "</section>";
+    return '<section><div class="kicker">SECTION ' + String(index + 1).padStart(2, "0") + "</div><h2>" + escapeHtml(section.title) + "</h2>" + body + "</section>";
   }).join("");
   const title = escapeHtml(report.report_type.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()));
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + title + " — " + escapeHtml(report.experiment_name) + '</title><style>' +
