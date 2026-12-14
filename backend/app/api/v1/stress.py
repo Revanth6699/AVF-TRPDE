@@ -81,8 +81,16 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
         )
     if not np.isfinite(series["volatility"].to_numpy(dtype=float)).all():
         raise HTTPException(status_code=422, detail="Could not derive finite historical portfolio volatility.")
+    # Derive transparent volatility regimes from the portfolio's own trailing
+    # volatility. Portfolio records do not persist HMM state labels, so this is
+    # explicitly a descriptive low/medium/high volatility classification.
+    series["volatility_regime"] = pd.qcut(
+        series["volatility"].rank(method="first"),
+        q=3,
+        labels=False,
+    ).astype(int)
     stress_frame = series.assign(asset_id="PORTFOLIO")[
-        ["timestamp", "asset_id", "return", "volatility"]
+        ["timestamp", "asset_id", "return", "volatility", "volatility_regime"]
     ]
     scenario_config = config["scenarios"]
     try:
@@ -94,6 +102,7 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
             volatility_spike_percentile=float(scenario_config["volatility_spike"]["percentile"]),
             minimum_drawdown=float(scenario_config["prolonged_drawdown"]["minimum_drawdown"]),
             minimum_drawdown_duration=int(scenario_config["prolonged_drawdown"]["minimum_duration"]),
+            regime_column="volatility_regime",
         )
         run = run_stress_scenarios(scenarios)
         analysis = analyze_stress_results(run.results)
@@ -106,7 +115,7 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
         "valid_scenario_count": analysis.valid_scenario_count,
         "volatility_window": window,
         "annualization_periods": int(config.get("annualization_periods", 252)),
-        "method": "retrospective descriptive scenario selection on the persisted portfolio net-return series",
+        "method": "retrospective descriptive scenario selection on persisted portfolio net returns; regime transitions use tertiles of trailing portfolio volatility, not HMM state predictions",
     }
     record = {
         "experiment_name": request.experiment_name,
