@@ -152,30 +152,38 @@ function parseReportSection(title: string, content: string): ParsedReportSection
   if (title === "VaR backtesting and risk forecast evaluation") {
     const rows: string[][] = [];
     const diagnostics: string[] = [];
+    let currentRow: string[] | null = null;
+    let currentLabel = "";
     const recordPattern = /^-\s*([^/\r\n]+?)\s*\/\s*([A-Z0-9]+)\s*\/\s*(VaR\d+):\s*(\d+)\/(\d+)\s+exceptions\s+\(([^;]+);\s*expected\s+([^)]+)\);\s*(.*)$/;
     for (const line of lines) {
       const match = line.match(recordPattern);
-      if (!match) {
-        if (/Finite-sample|ES95 descriptive|ES95 calibration|diagnostics unavailable|exception transitions/i.test(line)) diagnostics.push(line.replace(/^[-\s]+/, ""));
-        continue;
+      if (match) {
+        const [, model, asset, level, exceptions, observations, observedRate, expectedRate, detail] = match;
+        const kupiec = detail.match(/Kupiec LR p=([0-9.eE+-]+)/i)?.[1];
+        const exact = detail.match(/exact binomial p=([0-9.eE+-]+)/i)?.[1];
+        const independence = detail.match(/Christoffersen independence p=([0-9.eE+-]+)/i)?.[1];
+        const conditional = detail.match(/conditional-coverage p=([0-9.eE+-]+)/i)?.[1];
+        const quantile = detail.match(/VaR quantile score=([0-9.eE+-]+)/i)?.[1];
+        currentLabel = model.trim() + " / " + asset + " / " + level;
+        currentRow = [
+          model.trim(), asset, level, exceptions + "/" + observations,
+          observedRate.trim(), expectedRate.trim(),
+          kupiec ? formatValue(Number(kupiec), 5) : "N/A",
+          independence ? formatValue(Number(independence), 5) : "N/A",
+          conditional ? formatValue(Number(conditional), 5) : "N/A",
+          quantile ? formatValue(Number(quantile), 8) : "N/A",
+        ];
+        rows.push(currentRow);
+        if (exact) diagnostics.push(currentLabel + ": exact binomial p=" + formatValue(Number(exact), 5) + ".");
+      } else if (currentRow) {
+        const quantile = line.match(/VaR quantile score=([0-9.eE+-]+)/i)?.[1];
+        if (quantile) currentRow[9] = formatValue(Number(quantile), 8);
+        const transitions = line.match(/exception transitions\s+(n01=\d+,\s*n11=\d+)/i)?.[1];
+        if (transitions) diagnostics.push(currentLabel + ": " + transitions + ".");
+        const coverage = line.match(/coverage p=([0-9.eE+-]+)/i)?.[1];
+        if (coverage) diagnostics.push(currentLabel + ": coverage p=" + formatValue(Number(coverage), 5) + ".");
+        if (/Finite-sample|ES95 descriptive|ES95 calibration|diagnostics unavailable/i.test(line)) diagnostics.push(line.replace(/^[-\s]+/, ""));
       }
-      const [, model, asset, level, exceptions, observations, observedRate, expectedRate, detail] = match;
-      const kupiec = detail.match(/Kupiec LR p=([0-9.eE+-]+)/i)?.[1];
-      const exact = detail.match(/exact binomial p=([0-9.eE+-]+)/i)?.[1];
-      const independence = detail.match(/Christoffersen independence p=([0-9.eE+-]+)/i)?.[1];
-      const conditional = detail.match(/conditional-coverage p=([0-9.eE+-]+)/i)?.[1];
-      const quantile = detail.match(/VaR quantile score=([0-9.eE+-]+)/i)?.[1];
-      const kupiecValue = kupiec ? formatValue(Number(kupiec), 5) : "N/A";
-      rows.push([
-        model.trim(), asset, level, exceptions + "/" + observations,
-        observedRate.trim(), expectedRate.trim(), kupiecValue,
-        independence ? formatValue(Number(independence), 5) : "N/A",
-        conditional ? formatValue(Number(conditional), 5) : "N/A",
-        quantile ? formatValue(Number(quantile), 8) : "N/A",
-      ]);
-      const transitions = detail.match(/exception transitions\s+(n01=\d+,\s*n11=\d+)/i)?.[1];
-      if (transitions) diagnostics.push(model.trim() + " / " + asset + " / " + level + ": " + transitions + ".");
-      if (exact) diagnostics.push(model.trim() + " / " + asset + " / " + level + ": exact binomial p=" + formatValue(Number(exact), 5) + ".");
     }
     if (rows.length) return {
       kind: "table",
