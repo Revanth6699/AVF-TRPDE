@@ -1,109 +1,189 @@
-# AVF-TRPDE — Research Results
+# AVF-TRPDE | Benchmark Results
 
-This document records the measured outputs from the completed **full_research_report** for the experiment `multi-asset-hourly-benchmark-2023-2026`. Figures below belong to that run only; they are not mixed with the separate BTC/USD Bitstamp or BTCUSDT 5-minute experiments.
+**Experiment:** `multi-asset-hourly-benchmark-2023-2026`  
+**Report:** `full_research_report`  
+**Generated:** 14 December 2026  
+**Status:** 7 of 7 report sections completed
 
-## 1. Benchmark and evaluation setup
+> This document presents the recorded results from one completed multi-asset hourly benchmark. It does not combine results from the separate BTC/USD Bitstamp or BTCUSDT 5-minute experiments.
 
-| Item | Recorded value |
+---
+
+## Executive summary
+
+The benchmark compares four volatility models on five Binance Spot cryptocurrency pairs. Regime-XGBoost recorded the lowest aggregate MAE and RMSE, narrowly ahead of XGBoost. However, the Model Confidence Set retained EWMA and GJR-GARCH for all five assets, and the QLIKE difference between the two machine-learning models was not statistically significant at the 5% level for any asset.
+
+The report also contains tail-risk estimates, portfolio records and hypothetical stress scenarios. It does **not** contain the complete VaR backtest statistics or usable portfolio return and drawdown values needed to make claims about risk calibration or portfolio outperformance.
+
+| Benchmark coverage | Recorded value |
+|---|---:|
+| Raw OHLCV observations | **160,800 rows** |
+| Cryptocurrency pairs | **5** |
+| Forecast evaluation | **2,475 observations per model** |
+| Tail-risk evaluation | **1,225 observations per model** |
+| Portfolio model-strategy records | **16** |
+| Stress scenarios | **5 per strategy across 4 strategies** |
+
+---
+
+## 1. Dataset and evaluation setup
+
+### Market data
+
+| Attribute | Details |
 |---|---|
 | Dataset | Binance Spot Multi-Asset Hourly 2023-2026 |
-| Instruments | BNBUSDT, BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT |
+| Instruments | BNBUSDT · BTCUSDT · ETHUSDT · SOLUSDT · XRPUSDT |
+| Number of assets | 5 |
+| Sampling interval | 1 hour |
 | Raw dataset size | 160,800 OHLCV rows |
-| Frequency | Hourly |
-| Evaluation window | 2023-04-01 00:00 to 2026-11-30 23:00 UTC |
-| Forecast observations | 2,475 per model |
-| Tail-risk observations | 1,225 per model |
-| Report status | 7 of 7 report sections completed |
-| Report generated | 2026-12-14 |
+| Evaluation window | 1 April 2023 – 30 November 2026 (UTC) |
+| Input fields | Timestamp, open, high, low, close, volume |
 
-The input records contain timestamp, open, high, low, close and volume for each instrument. Forecast and risk observation counts are evaluation samples, not additional raw dataset rows.
+The raw row count represents the source market observations. Forecast and risk counts below represent model-evaluation samples; they are not additional raw dataset rows.
 
-## 2. Models
+### Evaluation approach
 
-Four volatility approaches were compared:
+The experiment uses chronological, out-of-sample evaluation. Models are compared on the same reported benchmark, using forecast-loss metrics and separate tail-risk measures. The values are aggregate results from this run and should not be assumed to generalize to other periods or asset universes.
 
-- **EWMA** — exponentially weighted moving average volatility.
-- **GJR-GARCH** — asymmetric GARCH model that allows negative shocks to affect conditional volatility differently.
-- **XGBoost** — gradient-boosted decision trees using engineered market features.
-- **Regime-XGBoost** — XGBoost with market-regime information from the regime model.
+---
 
-The experiment uses chronological, out-of-sample evaluation. The reported metrics are aggregate values from the completed benchmark; they should not be read as evidence that a model will perform the same way on another period or asset universe.
+## 2. Volatility models
 
-## 3. Out-of-sample forecast results
+| Model | Method | Role in the comparison |
+|---|---|---|
+| **EWMA** | Exponentially Weighted Moving Average | Adaptive volatility baseline with greater weight on recent observations |
+| **GJR-GARCH** | Asymmetric Generalized Autoregressive Conditional Heteroskedasticity | Models volatility clustering and asymmetric shock effects |
+| **XGBoost** | Gradient-boosted decision trees | Learns nonlinear relationships from engineered market features |
+| **Regime-XGBoost** | XGBoost with market-regime information | Adds regime context to the feature-based volatility forecast |
 
-Each model was evaluated on 2,475 observations.
+---
+
+## 3. Out-of-sample forecast performance
+
+**Evaluation sample:** 2,475 observations per model.
 
 | Model | MAE ↓ | RMSE ↓ | QLIKE |
 |---|---:|---:|---:|
 | EWMA | 0.003926 | 0.005563 | -9.1279 |
-| GJR-GARCH | 0.004081 | 0.005659 | -9.2499 |
+| GJR-GARCH | 0.004081 | 0.005659 | **-9.2499** |
 | XGBoost | 0.002956 | 0.005327 | -5.5245 |
-| Regime-XGBoost | **0.002950** | **0.005318** | -5.4569 |
+| **Regime-XGBoost** | **0.002950** | **0.005318** | -5.4569 |
 
-Lower MAE and RMSE indicate smaller forecast errors. In this aggregate table, Regime-XGBoost recorded the lowest MAE and RMSE, narrowly ahead of XGBoost. GJR-GARCH recorded the most negative numerical QLIKE value. QLIKE is shown as reported and is not converted into a percentage improvement.
+**Reading the metrics**
 
-### Forecast error differences
+- **MAE:** average absolute difference between forecast and realized volatility. Lower is better.
+- **RMSE:** gives greater weight to larger forecast errors. Lower is better.
+- **QLIKE:** volatility forecast loss function. Interpret comparisons on the same target, scale and implementation; do not compare its raw value directly with MAE or RMSE.
 
-The following reductions are calculated from the rounded aggregate MAE and RMSE values above:
+Regime-XGBoost recorded the lowest aggregate MAE and RMSE. GJR-GARCH recorded the most negative numerical QLIKE value in this table. The metrics therefore do not identify one model as the winner across every evaluation criterion.
 
-| Comparison | MAE reduction | RMSE reduction |
+### Forecast-error reduction
+
+The following percentages are calculated from the rounded MAE and RMSE values above. They describe relative error differences in this benchmark only.
+
+| Model comparison | MAE reduction | RMSE reduction |
 |---|---:|---:|
 | Regime-XGBoost vs EWMA | 24.86% | 4.40% |
 | Regime-XGBoost vs GJR-GARCH | 27.71% | 6.03% |
 | XGBoost vs EWMA | 24.71% | 4.24% |
 | XGBoost vs GJR-GARCH | 27.57% | 5.87% |
 
-These are descriptive differences in this run, not proof of a statistically significant improvement for every asset.
+These reductions are descriptive, not evidence of statistically significant improvement for every asset or future period.
 
-### Model confidence findings
+### Model Confidence Set findings
 
-- The Model Confidence Set retained **EWMA and GJR-GARCH for all five assets**.
+- EWMA and GJR-GARCH were retained in the Model Confidence Set for **all five assets**.
 - The QLIKE difference between XGBoost and Regime-XGBoost was **not statistically significant at the 5% level for any of the five assets**.
-- Other machine-learning versus baseline comparisons showed significant differences in several cases, but the report summary does not provide the full test-statistic and p-value table. Those values are therefore not reproduced here.
+- Other machine-learning versus baseline comparisons showed statistically significant differences in several cases. The report summary does not include the full test-statistic and p-value table, so those values are not reproduced here.
 
-The results do not establish one universally superior model. The lowest aggregate MAE/RMSE and the model retained by a statistical confidence set answer different questions.
+The aggregate error ranking and Model Confidence Set answer different questions: one compares average loss, while the other identifies models that cannot be statistically eliminated under the test procedure.
+
+---
 
 ## 4. Tail-risk estimates
 
-The report contains 1,225 risk observations per model. The table shows the reported mean VaR95, VaR99 and ES95 estimates in decimal-return units.
+**Evaluation sample:** 1,225 observations per model.  
+**Units:** decimal-return units. Values below are reported mean estimates.
 
-| Model | Mean VaR95 | Mean VaR99 | Mean ES95 |
+| Model | Mean VaR 95% | Mean VaR 99% | Mean ES 95% |
 |---|---:|---:|---:|
 | EWMA | 0.01043 | 0.02022 | 0.01672 |
 | GJR-GARCH | 0.00942 | 0.01850 | 0.01476 |
 | XGBoost | 0.01039 | 0.02150 | 0.01802 |
 | Regime-XGBoost | 0.01044 | 0.02079 | 0.01709 |
 
-These are average estimated loss thresholds/severity measures from the run. They are not realized loss rates, breach frequencies or proof of calibrated risk forecasts.
+- **VaR 95% / 99%:** estimated loss thresholds at the corresponding confidence levels.
+- **ES 95%:** expected loss severity conditional on losses exceeding the 95% VaR threshold.
 
-**Backtesting availability:** the December 14 report used for these figures did not include the per-model VaR exception counts, observed breach rates, Kupiec p-values or Christoffersen independence/conditional-coverage p-values. Backtesting support was subsequently added to the application, but regenerated database-backed values are not available in this report snapshot. No backtest conclusion is claimed here.
+These are average model estimates. They are not realized loss rates, exception frequencies or proof that the risk forecasts are calibrated. A lower VaR or ES estimate is not automatically better; calibration against realized outcomes matters.
+
+### Backtesting status
+
+The 14 December report snapshot does not contain the per-model VaR exception counts, observed breach rates, Kupiec p-values or Christoffersen independence and conditional-coverage p-values.
+
+Backtesting functionality was added to the application after this report snapshot, but regenerated database-backed results are not included here. **No VaR backtesting conclusion is claimed in this document.**
+
+---
 
 ## 5. Portfolio evaluation
 
-The report recorded **16 portfolio model-strategy records**. The saved set was not a complete one-to-one model/strategy grid: EWMA with the risk-targeted strategy appeared twice, while EWMA with buy-and-hold was missing.
+The report recorded **16 portfolio model-strategy records**.
 
-The full-run report did not provide usable net-return and maximum-drawdown values for this portfolio set. Consequently, this document does not rank the strategies or claim portfolio outperformance. The record count describes saved evaluations, not 16 distinct successful model-strategy combinations.
+The saved set is not a complete one-to-one model/strategy grid: EWMA with the risk-targeted strategy appears twice, while EWMA with buy-and-hold is missing.
+
+The full-run report does not provide usable net-return or maximum-drawdown values for this portfolio set. For that reason:
+
+- No strategy performance ranking is presented.
+- No portfolio outperformance claim is made.
+- The count of 16 refers to saved records, not 16 distinct successful model-strategy combinations.
+
+---
 
 ## 6. Stress testing
 
-The report recorded **five valid hypothetical stress scenarios for each of four strategies**. These results were keyed by strategy and were not attributable to individual volatility models in the report output.
+The report recorded **five valid hypothetical stress scenarios for each of four strategies**.
 
-Stress scenarios are sensitivity exercises, not forecasts of future market events. The report snapshot does not provide a complete model-attributed impact table, so no strategy or model is described as the most resilient.
+The saved results are associated with strategies and are not attributed to individual volatility models in the report output. Stress scenarios are deterministic sensitivity exercises; they are not forecasts of future market events.
 
-## 7. Data quality and interpretation
+The report snapshot does not provide a complete model-attributed impact table. Therefore, it does not support a claim that one model or strategy is the most resilient.
 
-The hourly dataset's reported median timestamp gap was approximately **61 hours**. Therefore, the hourly label describes the source interval, not a guarantee of a complete uninterrupted hourly sequence for every asset. The gaps matter when interpreting chronological validation and the effective time represented by adjacent observations.
+---
 
-The findings above are limited to the completed report snapshot and its recorded evaluation window. They are historical research results, not live-trading performance, investment advice or a guarantee of future forecast accuracy.
+## 7. Data quality and limitations
+
+The hourly dataset has a reported **median timestamp gap of approximately 61 hours**. The hourly source interval should not be interpreted as a complete, uninterrupted hourly sequence for every asset.
+
+This gap is material when interpreting chronological validation: adjacent observations may be separated by substantially more than one hour. It should be considered when assessing the effective time represented by the evaluation samples.
+
+Other limitations of this report snapshot:
+
+1. Complete VaR backtesting statistics are not included.
+2. Usable portfolio net-return and maximum-drawdown figures are not available.
+3. The saved portfolio model-strategy set contains a duplicate and a missing combination.
+4. Stress-test results are not attributed to individual volatility models.
+
+These limitations are stated to keep the interpretation aligned with the evidence available in the report.
+
+---
 
 ## 8. Metric reference
 
-| Metric | What it measures | Preferred direction |
+| Metric | Purpose | Interpretation |
 |---|---|---|
-| MAE | Mean absolute forecast error | Lower |
-| RMSE | Root mean squared forecast error; penalizes larger errors more heavily | Lower |
-| QLIKE | Loss function for volatility forecasts | Lower, interpreted on the same target and scale |
-| VaR95 / VaR99 | Estimated loss threshold at 95% / 99% confidence | Calibration matters; not simply lower |
-| ES95 | Average loss expected beyond the 95% VaR threshold | Calibration and tail severity matter |
-| MCS | Identifies models that cannot be statistically eliminated from the confidence set | Membership is not a ranking |
+| MAE | Average absolute forecast error | Lower is better |
+| RMSE | Forecast error with greater penalty for large deviations | Lower is better |
+| QLIKE | Loss function for volatility forecasts | Compare on the same target and scale |
+| VaR 95% / 99% | Tail-loss threshold at a confidence level | Assess calibration against realized exceptions |
+| ES 95% | Average loss beyond the VaR 95% threshold | Assess tail severity and calibration |
+| MCS | Statistical model-comparison procedure | Membership is not a performance ranking |
+| Kupiec test | Unconditional VaR coverage | Tests whether exception frequency matches the expected rate |
+| Christoffersen test | Exception independence / conditional coverage | Tests clustering and conditional coverage behaviour |
 
+---
+
+## Research-use statement
+
+The results in this file describe a historical research run for the stated dataset and evaluation window. They are not live-trading results, investment advice, or a guarantee of future forecast accuracy or portfolio performance.
+
+For the application workflow, data ingestion details and setup instructions, see the [project README](../README.md).
