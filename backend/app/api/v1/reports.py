@@ -47,6 +47,16 @@ def _validate_request(request: ReportRequest) -> tuple[pd.Timestamp, pd.Timestam
     return start, end
 
 
+def _is_report_record(record: dict[str, Any]) -> bool:
+    """Exclude internal risk/stress artifacts stored in the shared reports table.
+
+    User-facing report registrations always persist sections as a list. Internal
+    analysis snapshots may share the table but use object-shaped sections and
+    must never be serialized as ReportResponse objects.
+    """
+    return isinstance(record.get("sections"), list)
+
+
 def _report_response(record: dict[str, Any]) -> ReportResponse:
     return ReportResponse(
         experiment_name=record["experiment_name"],
@@ -514,15 +524,22 @@ def create_report(request: ReportRequest) -> ReportResponse:
 @router.get("", response_model=list[ReportResponse])
 def list_reports() -> list[ReportResponse]:
     """Return every persisted report so the UI can restore its register after reload."""
-    return [_report_response(record) for record in storage.list_reports()]
+    return [
+        _report_response(record)
+        for record in storage.list_reports()
+        if _is_report_record(record)
+    ]
 
 
 @router.get("/{experiment_name}", response_model=ReportResponse)
 def get_report(experiment_name: str, report_type: str | None = None) -> ReportResponse:
-    records = storage.list_reports(experiment_name)
+    records = [
+        record for record in storage.list_reports(experiment_name)
+        if _is_report_record(record)
+    ]
     if report_type is not None:
         record = storage.get_report(experiment_name, report_type)
-        if record is None:
+        if record is None or not _is_report_record(record):
             raise HTTPException(status_code=404, detail="Report was not found.")
         return _report_response(record)
     if not records:

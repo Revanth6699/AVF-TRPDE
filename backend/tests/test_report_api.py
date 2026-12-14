@@ -240,3 +240,34 @@ def test_report_computes_var_backtesting_and_discloses_irregular_exception_spaci
     assert "Clopper-Pearson interval" in backtest
     assert "median gap between saved risk observations=61 hours" in sections["Tail-risk estimates"]
     assert "not every intervening hour" in sections["Tail-risk estimates"]
+
+
+def test_report_listing_excludes_internal_artifact_records(tmp_path, monkeypatch) -> None:
+    store = DuckDBStorage(tmp_path / "report-list-filter.duckdb")
+    monkeypatch.setattr(reports, "storage", store)
+
+    store.save_report({
+        "experiment_name": "experiment-r",
+        "dataset_name": "dataset-r",
+        "report_type": "full_research_report",
+        "generated_at": "2026-12-14T05:42:31Z",
+        "sections": [{"title": "Research configuration", "content": "saved", "metrics": {}}],
+        "status": "completed",
+    })
+    # Internal risk/stress snapshots share avf_reports in Supabase but are
+    # not user-facing reports and use object-shaped sections.
+    store.save_report({
+        "experiment_name": "experiment-r",
+        "dataset_name": "dataset-r",
+        "report_type": "risk_backtest__EWMA",
+        "generated_at": "2026-12-14T05:40:00Z",
+        "sections": {"model": "EWMA", "observation_count": 372},
+        "status": "completed",
+    })
+
+    listed = reports.list_reports()
+    assert len(listed) == 1
+    assert listed[0].report_type == "full_research_report"
+
+    selected = reports.get_report("experiment-r")
+    assert selected.report_type == "full_research_report"
