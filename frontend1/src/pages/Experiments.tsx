@@ -849,7 +849,7 @@ export default function Experiments() {
                 <h3>Previously saved out-of-sample forecasts</h3>
                 <p className="page-description">These records are loaded independently from the experiment execution status. A cancelled or failed later attempt does not erase earlier saved forecasts.</p>
                 {savedForecasts.map((forecast) => (
-                  <div className="table-wrap" key={forecast.model}>
+                  <div className="table-wrap saved-forecast-table-scroll" key={forecast.model}>
                     <h4>{forecast.model} · {forecast.observation_count.toLocaleString()} observations · {forecast.asset_count} assets</h4>
                     <table className="data-table">
                       <thead><tr><th>Target timestamp</th><th>Asset</th><th>Actual volatility</th><th>Predicted volatility</th></tr></thead>
