@@ -113,7 +113,7 @@ function escapeHtml(value: string): string {
 }
 
 function downloadReportPdf(report: ReportResponse, request: ReportRequest) {
-  const printWindow = window.open("", "_blank", "noopener,noreferrer");
+  const printWindow = window.open("", "_blank");
   if (!printWindow) {
     window.alert("Allow pop-ups for this site to download the report as PDF.");
     return;
