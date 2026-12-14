@@ -106,8 +106,12 @@ def _build_var_backtest_lines(record: dict[str, Any], frame: pd.DataFrame) -> li
                 continue
 
             expected_exceptions = kupiec.observation_count * kupiec.expected_exception_rate
-            coverage_p = exact["exact_binomial_p_value"] if expected_exceptions < 5 else kupiec.p_value
-            coverage_method = "exact binomial" if expected_exceptions < 5 else "Kupiec LR"
+            coverage_label = (
+                f"exact binomial p={exact['exact_binomial_p_value']:.5g} (primary); "
+                f"Kupiec LR p={kupiec.p_value:.5g} (asymptotic)"
+                if expected_exceptions < 5
+                else f"Kupiec LR p={kupiec.p_value:.5g}"
+            )
             exceptions = actual_returns <= -var_forecasts
             quantile_score = float(np.mean(
                 (confidence - (losses < var_forecasts).astype(float)) * (losses - var_forecasts)
@@ -116,7 +120,7 @@ def _build_var_backtest_lines(record: dict[str, Any], frame: pd.DataFrame) -> li
                 f"- {model} / {asset_id} / VaR{int(confidence * 100)}: "
                 f"{kupiec.exception_count}/{kupiec.observation_count} exceptions "
                 f"({kupiec.observed_exception_rate:.3%}; expected {kupiec.expected_exception_rate:.3%}); "
-                f"{coverage_method} p={coverage_p:.5g}; "
+                f"{coverage_label}; "
                 f"Christoffersen independence p={christoffersen.independence_p_value:.5g}; "
                 f"conditional-coverage p={christoffersen.conditional_coverage_p_value:.5g}; "
                 f"exception transitions n01={christoffersen.n01}, n11={christoffersen.n11}; "
@@ -280,7 +284,8 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
                 "Kupiec unconditional coverage and Christoffersen independence/conditional-coverage tests are reported. "
                 "When fewer than five exceptions are expected, exact binomial coverage inference and a Clopper-Pearson interval "
                 "are primary because the asymptotic chi-square approximation is weak in that finite-sample setting. "
-                "VaR quantile scores are lower-is-better. ES95 calibration is descriptive and is omitted when fewer than five "
+                "VaR quantile scores are lower-is-better. Christoffersen p-values remain asymptotic and should be treated "
+                "cautiously when exception counts are sparse. ES95 calibration is descriptive and is omitted when fewer than five "
                 "VaR95 exceptions are available; it is not a standalone formal ES backtest."
             ),
             metrics={},
