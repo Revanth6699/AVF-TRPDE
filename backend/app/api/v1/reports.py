@@ -378,6 +378,15 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             )
             for (model, strategy), count in sorted(model_strategy_counts.items()):
                 lines.append(f"  Attribution check: {model} / {strategy}: {count} run(s).")
+            expected_strategies = ("static", "buy_and_hold", "risk_targeted", "mean_variance")
+            for expected_model in experiment.get("models", []):
+                for expected_strategy in expected_strategies:
+                    count = model_strategy_counts.get((str(expected_model), expected_strategy), 0)
+                    if count != 1:
+                        lines.append(
+                            f"  Attribution coverage warning: {expected_model} / {expected_strategy}: "
+                            f"{count} run(s); expected exactly one."
+                        )
             lines.append(
                 "Performance values are sampled-observation path statistics, not continuous hourly-period returns or drawdowns. "
                 "The engine suppresses conventional total return and max drawdown when observation timestamps are irregular; "
