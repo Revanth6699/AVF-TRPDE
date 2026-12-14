@@ -215,6 +215,11 @@ function htmlText(content: string): string {
 }
 
 function cleanPdfNotes(title: string, notes: string[]): string[] {
+  // Keep the PDF focused on the backtesting summary table. Detailed
+  // per-model exact-binomial, confidence-interval and ES calibration
+  // diagnostics remain available in the on-screen methodology disclosure.
+  if (title === "VaR backtesting and risk forecast evaluation") return [];
+
   const seen = new Set<string>();
   return notes
     .map((note) => note.trim())
@@ -1066,7 +1071,7 @@ export default function Reports() {
 
                           <ReportSectionContent title={section.title} content={section.content} />
 
-                          {Object.keys(section.metrics).length > 0 && (
+                          {section.title !== "Out-of-sample forecast evidence" && Object.keys(section.metrics).length > 0 && (
                             <div className="report-metrics">
                               {Object.entries(section.metrics).map(
                                 ([metric, value]) => (
