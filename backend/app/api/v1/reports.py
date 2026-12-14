@@ -69,6 +69,15 @@ def _report_response(record: dict[str, Any]) -> ReportResponse:
     )
 
 
+def _format_report_number(value: Any) -> str:
+    if value is None:
+        return "None"
+    try:
+        return f"{float(value):.8g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _json_safe(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(key): _json_safe(item) for key, item in value.items()}
@@ -408,10 +417,10 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             run_label = f", run_id={record['run_id']}" if record.get("run_id") else ""
             lines.append(
                 f"- {strategy} ({model}{run_label}): {len(frame)} selected observations; "
-                f"{full_metric_label} compound return={full_compound}; "
-                f"{full_metric_label} max drawdown={full_drawdown}; "
-                f"{window_metric_label} compound return={window_compound}; "
-                f"{window_metric_label} max drawdown={window_drawdown}"
+                f"{full_metric_label} compound return={_format_report_number(full_compound)}; "
+                f"{full_metric_label} max drawdown={_format_report_number(full_drawdown)}; "
+                f"{window_metric_label} compound return={_format_report_number(window_compound)}; "
+                f"{window_metric_label} max drawdown={_format_report_number(window_drawdown)}"
                 f"{gap_label}{provenance_note}"
             )
             if full_drawdown is not None:
