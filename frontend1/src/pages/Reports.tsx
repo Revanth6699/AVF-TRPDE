@@ -165,20 +165,21 @@ function parseReportSection(title: string, content: string): ParsedReportSection
       const independence = detail.match(/Christoffersen independence p=([0-9.eE+-]+)/i)?.[1];
       const conditional = detail.match(/conditional-coverage p=([0-9.eE+-]+)/i)?.[1];
       const quantile = detail.match(/VaR quantile score=([0-9.eE+-]+)/i)?.[1];
-      const coverageTest = exact ? "Exact " + formatValue(Number(exact), 5) : kupiec ? formatValue(Number(kupiec), 5) : "N/A";
+      const kupiecValue = kupiec ? formatValue(Number(kupiec), 5) : "N/A";
       rows.push([
         model.trim(), asset, level, exceptions + "/" + observations,
-        observedRate.trim(), expectedRate.trim(), coverageTest,
+        observedRate.trim(), expectedRate.trim(), kupiecValue,
         independence ? formatValue(Number(independence), 5) : "N/A",
         conditional ? formatValue(Number(conditional), 5) : "N/A",
         quantile ? formatValue(Number(quantile), 8) : "N/A",
       ]);
       const transitions = detail.match(/exception transitions\s+(n01=\d+,\s*n11=\d+)/i)?.[1];
       if (transitions) diagnostics.push(model.trim() + " / " + asset + " / " + level + ": " + transitions + ".");
+      if (exact) diagnostics.push(model.trim() + " / " + asset + " / " + level + ": exact binomial p=" + formatValue(Number(exact), 5) + ".");
     }
     if (rows.length) return {
       kind: "table",
-      headers: ["Model", "Asset", "Level", "Exceptions", "Observed rate", "Expected rate", "Coverage test p", "Independence p", "Conditional p", "Quantile score ↓"],
+      headers: ["Model", "Asset", "Level", "Exceptions", "Observed rate", "Expected rate", "Kupiec p", "Independence p", "Conditional p", "Quantile score ↓"],
       rows,
       notes: diagnostics,
     };
