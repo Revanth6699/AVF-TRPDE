@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { isAxiosError } from "axios";
 import {
@@ -24,6 +24,7 @@ import {
 import {
   createReport,
   getReport,
+  listReports,
   runReport,
   type ReportRequest,
   type ReportResponse,
@@ -128,6 +129,42 @@ export default function Reports() {
 
   const [error, setError] = useState("");
   const [runResult, setRunResult] = useState<ReportRunResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listReports()
+      .then((responses) => {
+        if (!active) return;
+        const loaded: ReportRecord[] = responses.map((response) => {
+          const configuration = response.sections.find((section) => section.title === "Research configuration")?.content ?? "";
+          const windowMatch = configuration.match(/Requested evaluation period:\\s*(.+?)\\s+through\\s+(.+?)(?:\\n|$)/);
+          const toLocalInput = (value?: string) => {
+            if (!value) return "";
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return "";
+            const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+            return local.toISOString().slice(0, 16);
+          };
+          return {
+            response,
+            request: {
+              ...EMPTY_FORM,
+              experiment_name: response.experiment_name,
+              dataset_name: response.dataset_name,
+              report_type: response.report_type,
+              start_timestamp: toLocalInput(windowMatch?.[1]),
+              end_timestamp: toLocalInput(windowMatch?.[2]),
+            },
+          };
+        });
+        setRecords(loaded);
+        setSelectedIndex(loaded.length ? 0 : null);
+      })
+      .catch((loadError) => {
+        if (active) setError(getApiErrorMessage(loadError, "Unable to load saved reports."));
+      });
+    return () => { active = false; };
+  }, []);
 
   const filteredRecords = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -270,12 +307,28 @@ export default function Reports() {
       setIsModalOpen(false);
       setForm(EMPTY_FORM);
     } catch (requestError) {
-      setError(
-        getApiErrorMessage(
-          requestError,
-          "Unable to register the report.",
-        ),
-      );
+      const message = getApiErrorMessage(requestError, "Unable to register the report.");
+      if (message.toLowerCase().includes("already exists") || message.includes("409")) {
+        try {
+          const existing = await getReport(form.experiment_name.trim(), form.report_type.trim());
+          const recovered: ReportRecord = {
+            response: existing,
+            request: { ...form, experiment_name: form.experiment_name.trim(), dataset_name: existing.dataset_name, report_type: form.report_type.trim() },
+          };
+          setRecords((current) => {
+            const index = current.findIndex((item) => item.response.experiment_name === existing.experiment_name && item.response.report_type === existing.report_type);
+            if (index >= 0) return current.map((item, i) => i === index ? recovered : item);
+            return [...current, recovered];
+          });
+          setSelectedIndex((current) => current === null ? records.length : current);
+          setIsModalOpen(false);
+          setError("");
+        } catch {
+          setError(message);
+        }
+      } else {
+        setError(message);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -473,7 +526,7 @@ export default function Reports() {
           </div>
 
           <p>
-            Reports created during this frontend session are shown here.
+            Saved reports from the reporting database are shown here.
           </p>
         </div>
 
