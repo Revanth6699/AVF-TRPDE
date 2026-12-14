@@ -34,13 +34,14 @@ export default function Topbar() {
     try { localStorage.setItem("avf-theme", theme); } catch { /* storage may be unavailable */ }
   }, [theme]);
 
+  // Health is checked once per app session, not on every route transition.
   useEffect(() => {
     let active = true;
     getHealth()
       .then((health) => { if (active) setApiState(health.status === "ok" ? "online" : "offline"); })
       .catch(() => { if (active) setApiState("offline"); });
     return () => { active = false; };
-  }, [location.pathname]);
+  }, []);
 
   return (
     <header className="topbar">
