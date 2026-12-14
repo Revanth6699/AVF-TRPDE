@@ -9,7 +9,7 @@ import yaml
 from fastapi import APIRouter, HTTPException
 
 from backend.app.schemas.stress import StressRunRequest, StressRunResponse
-from backend.app.storage import RecordExistsError, storage
+from backend.app.storage import storage
 from backend.app.stress.analysis import analyze_stress_results, summarize_stress_analysis
 from backend.app.stress.runner import run_stress_scenarios
 from backend.app.stress.scenarios import build_stress_scenarios
@@ -104,6 +104,12 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
             minimum_drawdown_duration=int(scenario_config["prolonged_drawdown"]["minimum_duration"]),
             regime_column="volatility_regime",
         )
+        regime_transitions = scenarios["regime_transition"]
+        if regime_transitions.empty:
+            raise HTTPException(
+                status_code=422,
+                detail="Regime-transition classification produced no transitions; existing stress results were left unchanged.",
+            )
         run = run_stress_scenarios(scenarios)
         analysis = analyze_stress_results(run.results)
     except (ValueError, TypeError, KeyError) as exc:
@@ -114,6 +120,8 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
         "scenario_summary": _records(summarize_stress_analysis(analysis)),
         "valid_scenario_count": analysis.valid_scenario_count,
         "volatility_window": window,
+        "regime_transition_observations": int(len(scenarios["regime_transition"])),
+        "regime_definition": "tertiles of the full saved portfolio trailing-volatility sample; transition observations are timestamps where the tertile label changes",
         "annualization_periods": int(config.get("annualization_periods", 252)),
         "method": "retrospective descriptive scenario selection on persisted portfolio net returns; regime transitions use tertiles of trailing portfolio volatility, not HMM state predictions",
     }
@@ -124,10 +132,9 @@ def run_stress(request: StressRunRequest) -> StressRunResponse:
         "summary": summary,
         "status": "completed",
     }
-    try:
-        storage.save_stress_result(record)
-    except RecordExistsError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    # Replace the previous strategy snapshot only after all scenarios have
+    # been rebuilt successfully and regime transitions are non-empty.
+    storage.upsert_stress_result(record)
     return StressRunResponse(
         experiment_name=request.experiment_name,
         strategy=request.strategy,
