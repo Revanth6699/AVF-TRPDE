@@ -179,6 +179,23 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             if frame.empty:
                 continue
             lines.append(f"- {record['model']}: {len(frame)} observations across {frame['asset_id'].nunique()} assets")
+            forecast_gaps: list[float] = []
+            for _, asset_group in frame.groupby("asset_id"):
+                gaps = (
+                    pd.to_datetime(asset_group["timestamp"])
+                    .sort_values()
+                    .diff()
+                    .dropna()
+                    .dt.total_seconds()
+                    / 3600.0
+                )
+                forecast_gaps.extend(float(value) for value in gaps if pd.notna(value))
+            if forecast_gaps:
+                lines.append(
+                    f"  Sampling note: median gap between saved forecast observations="
+                    f"{float(np.median(forecast_gaps)):.3g} hours; metrics summarize the saved sample, "
+                    "not a complete hourly forecast panel."
+                )
             if {"actual_volatility", "predicted_volatility"} <= set(frame.columns):
                 try:
                     values = calculate_forecast_metrics(
@@ -202,7 +219,7 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             evaluation = metadata.get("evaluation", {})
             content = (
                 "The following evaluation belongs to the complete experiment artifact; "
-                "it is not recomputed for the report's selected date subset.\n\n"
+                "it is not recomputed for the report's selected date subset. For irregularly sampled forecast artifacts, comparisons are across consecutive saved observations, not every hourly bar.\n\n"
                 + json.dumps(_json_safe(evaluation), indent=2, sort_keys=True)
             ) if evaluation else "The experiment artifact contains no evaluation or statistical-test results."
         except (ExperimentArtifactError, OSError, ValueError):
