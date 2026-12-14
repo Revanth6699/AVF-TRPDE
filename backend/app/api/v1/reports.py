@@ -152,20 +152,36 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
 
     if request.include_portfolio:
         lines = []
-        for record in storage.list_portfolios(request.experiment_name):
-            if record["dataset_name"] != request.dataset_name:
-                continue
+        portfolio_records = (
+            storage.list_portfolios(request.experiment_name)
+            + storage.list_portfolio_runs(request.experiment_name)
+        )
+        portfolio_records = [
+            record for record in portfolio_records
+            if record.get("dataset_name") == request.dataset_name
+            and record.get("status") == "completed"
+        ]
+        portfolio_records.sort(key=lambda item: str(item.get("created_at", "")))
+        for record in portfolio_records:
             frame = pd.DataFrame(record.get("return_series", []))
             if frame.empty:
                 continue
-            frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
-            frame = frame.loc[frame["timestamp"].between(start, end, inclusive="both")]
+            frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce", utc=True)
+            start_utc = pd.to_datetime(start, utc=True)
+            end_utc = pd.to_datetime(end, utc=True)
+            frame = frame.loc[frame["timestamp"].between(start_utc, end_utc, inclusive="both")]
             if frame.empty:
                 continue
             metrics = record.get("performance", {})
-            selected_return = float((1.0 + frame["net_return"].astype(float)).prod() - 1.0)
+            selected_return = float((1.0 + pd.to_numeric(frame["net_return"], errors="coerce").dropna()).prod() - 1.0)
+            model = (
+                frame["forecast_model"].dropna().iloc[0]
+                if "forecast_model" in frame and frame["forecast_model"].notna().any()
+                else record.get("configuration", {}).get("model", "model provenance unavailable")
+            )
+            run_label = f", run_id={record['run_id']}" if record.get("run_id") else ""
             lines.append(
-                f"- {record['strategy']} ({frame['forecast_model'].iloc[0] if 'forecast_model' in frame else 'model provenance unavailable'}): "
+                f"- {record['strategy']} ({model}{run_label}): "
                 f"{len(frame)} observations; stored full-run net return={metrics.get('net_pnl')}; "
                 f"stored full-run max drawdown={metrics.get('max_drawdown')}; "
                 f"selected-period net return={selected_return:.8g}"
@@ -184,7 +200,13 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             for record in records
         ]
         if lines:
-            lines.append("Stress scenario results use the complete portfolio return series and are not restricted to the report date subset.")
+            lines.append(
+                "Stress scenario results use the complete portfolio return series and are not restricted to the report date subset."
+            )
+            lines.append(
+                "Attribution limitation: persisted stress results are keyed by strategy and do not include a portfolio run ID or forecast-model field. "
+                "They must not be interpreted as separate stress results for each forecast model."
+            )
         sections.append(ReportSection(
             title="Stress-test results",
             content="\n".join(lines) if lines else "No persisted stress-test results were found. Run POST /stress/run after portfolio execution.",
