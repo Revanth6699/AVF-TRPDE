@@ -9025,6 +9025,179 @@ a {
   line-height: 1.6;
 }
 
+.report-structured-content,
+.report-statistical-assets {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.report-structured-content > div,
+.report-statistical-assets > div {
+  min-width: 0;
+}
+
+.report-section-card table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-section-card th {
+  padding: 9px 10px;
+  background: var(--surface);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .045em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.report-section-card td {
+  padding: 9px 10px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+  line-height: 1.45;
+  vertical-align: top;
+}
+
+.report-section-card tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.report-section-card td:first-child {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.report-method-notes {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+.report-method-notes summary {
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.report-method-notes ul {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 0;
+  padding-left: 17px;
+  line-height: 1.55;
+}
+
+.report-method-notes pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 8px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report-statistical-asset {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.report-statistical-asset-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.report-statistical-asset-heading h5 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.report-statistical-asset-heading span {
+  color: var(--text-muted);
+  font-size: 8px;
+}
+
+.report-statistical-confidence {
+  margin: 9px 0 0;
+  color: var(--text-secondary);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.report-configuration-list {
+  display: grid;
+  gap: 0;
+  margin: 12px 0 0;
+}
+
+.report-configuration-list > div {
+  display: grid;
+  grid-template-columns: minmax(130px, .7fr) minmax(0, 1.5fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-configuration-list dt {
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.report-configuration-list dd {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.report-readable-text {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.report-readable-text p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.report-readable-text .report-readable-bullet {
+  position: relative;
+  padding-left: 14px;
+}
+
+.report-readable-bullet::before {
+  position: absolute;
+  left: 2px;
+  color: var(--accent);
+  content: "•";
+}
+
 .report-metrics {
   display: flex;
   flex-wrap: wrap;
