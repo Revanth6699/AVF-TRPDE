@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://avf-trpde.vercel.app/sitemap.xml
