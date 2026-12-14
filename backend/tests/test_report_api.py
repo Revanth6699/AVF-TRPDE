@@ -127,6 +127,7 @@ def test_report_includes_immutable_portfolio_runs_and_discloses_stress_attributi
     start, end = reports._validate_request(request)
     sections = {section.title: section.content for section in reports._build_sections(request, start, end)}
     assert "buy_and_hold (EWMA, run_id=run-ewma-buy-hold)" in sections["Portfolio results"]
+    assert "Attribution coverage warning: EWMA / static: 0 run(s); expected exactly one." in sections["Portfolio results"]
     assert "Attribution limitation" in sections["Stress-test results"]
     assert "must not be interpreted as separate stress results for each forecast model" in sections["Stress-test results"]
 
