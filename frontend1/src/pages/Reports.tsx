@@ -112,46 +112,110 @@ function escapeHtml(value: string): string {
   })[character] ?? character);
 }
 
+type ParsedReportSection = {
+  kind: "table" | "stats" | "text";
+  headers?: string[];
+  rows?: string[][];
+  notes?: string[];
+  text?: string;
+  stats?: Record<string, StatisticalAsset>;
+};
+
+function parseReportSection(title: string, content: string): ParsedReportSection {
+  const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const notes = lines.filter((line) => /^(Sampling note:|Drawdown path|Attribution |Performance values|This report |The report )/i.test(line));
+
+  if (title === "Out-of-sample forecast evidence") {
+    const rows = [...content.matchAll(/-\s*([^:]+):\s*(\d+)\s+observations across\s+(\d+)\s+assets\s+[\r\n]+(?:Sampling note:[^\r\n]*[\r\n]+)?MAE=([^,]+),\s*RMSE=([^,]+),\s*QLIKE=([^\s]+)/g)]
+      .map((m) => [m[1].trim(), m[2], m[3], formatValue(Number(m[4]), 6), formatValue(Number(m[5]), 6), formatValue(Number(m[6]), 6)]);
+    if (rows.length) return { kind: "table", headers: ["Forecast model", "Observations", "Assets", "MAE ↓", "RMSE ↓", "QLIKE"], rows, notes };
+  }
+  if (title === "Tail-risk estimates") {
+    const rows = [...content.matchAll(/-\s*([^:]+):\s*(\d+)\s+risk observations across\s+(\d+)\s+assets;\s*mean VaR95=([^;]+);\s*mean VaR99=([^;]+);\s*mean ES95=([^\s]+)/g)]
+      .map((m) => [m[1].trim(), m[2], m[3], formatValue(Number(m[4]), 6), formatValue(Number(m[5]), 6), formatValue(Number(m[6]), 6)]);
+    if (rows.length) return { kind: "table", headers: ["Risk model", "Observations", "Assets", "Mean VaR 95%", "Mean VaR 99%", "Mean ES 95%"], rows, notes };
+  }
+  if (title === "Portfolio results") {
+    const rows = [...content.matchAll(/-\s*([^\s]+)\s+\(([^,]+),\s*run_id=[^)]+\):\s*(\d+)\s+selected observations;\s*full-run sampled-observation compound return=([^;]+);\s*full-run sampled-observation max drawdown=([^;]+);\s*report-window sampled-observation compound return=([^;]+);\s*report-window sampled-observation max drawdown=([^;]+);\s*median saved-observation gap=([^\s]+)/g)]
+      .map((m) => [m[2].trim(), m[1].replaceAll("_", " "), m[3], formatValue(Number(m[4]), 4), formatValue(Number(m[5]), 4), formatValue(Number(m[6]), 4), formatValue(Number(m[7]), 4), m[8]]);
+    if (rows.length) return { kind: "table", headers: ["Forecast model", "Strategy", "N", "Sampled return", "Sampled max drawdown", "Window return", "Window max drawdown", "Median gap"], rows, notes: lines.filter((line) => line.startsWith("Drawdown path") || line.startsWith("Attribution") || line.startsWith("Performance values")) };
+  }
+  if (title === "Stress-test results") {
+    const headerIndex = lines.findIndex((line) => /Strategy\s+Status\s+Scenarios\s+Valid scenarios/i.test(line));
+    if (headerIndex >= 0) {
+      const rows = lines.slice(headerIndex + 1).map((line) => line.split(/\t|\s{2,}/).map((part) => part.trim())).filter((parts) => parts.length >= 4).map((parts) => [parts[0], parts[1], parts[2], parts[3]]);
+      if (rows.length) return { kind: "table", headers: ["Strategy", "Status", "Scenarios", "Valid scenarios"], rows, notes };
+    }
+    const rows = [...content.matchAll(/-\s*([^:]+):\s*status=([^;]+);\s*scenarios=(\d+);\s*valid scenarios=(\d+)/g)].map((m) => [m[1].replaceAll("_", " "), m[2], m[3], m[4]]);
+    if (rows.length) return { kind: "table", headers: ["Strategy", "Status", "Scenarios", "Valid scenarios"], rows, notes };
+  }
+  if (title === "VaR backtesting and risk forecast evaluation") {
+    const rows = [...content.matchAll(/-\s*([^/]+)\s*\/\s*([A-Z0-9]+)\s*\/\s*(VaR\d+):\s*(\d+)\/(\d+)\s+exceptions\s+\(([^;]+);\s*expected\s+([^)]+)\);\s*Kupiec LR p=([^;]+);\s*Christoffersen independence p=([^;]+);\s*conditional-coverage p=([^;]+);[^\r\n]*?VaR quantile score=([^\s]+)/g)]
+      .map((m) => [m[1].trim(), m[2], m[3], m[4] + "/" + m[5], m[6].trim(), m[7].trim(), formatValue(Number(m[8]), 4), formatValue(Number(m[9]), 4), formatValue(Number(m[10]), 4), formatValue(Number(m[11]), 7)]);
+    if (rows.length) return { kind: "table", headers: ["Model", "Asset", "Level", "Exceptions", "Observed rate", "Expected rate", "Kupiec p", "Independence p", "Conditional p", "Quantile score ↓"], rows, notes: lines.filter((line) => /Finite-sample|ES95 descriptive|Methodology:|exception transitions/i.test(line)) };
+  }
+  if (title === "Forecast evaluation and statistical tests") {
+    const parsed = extractJson(content);
+    if (parsed && typeof parsed === "object" && "assets" in parsed) return { kind: "stats", stats: (parsed as { assets: Record<string, StatisticalAsset> }).assets };
+  }
+  return { kind: "text", text: content };
+}
+
+
+function htmlTable(headers: string[], rows: string[][]): string {
+  const head = headers.map((header) => "<th>" + escapeHtml(header) + "</th>").join("");
+  const body = rows.map((row) => "<tr>" + row.map((cell) => "<td>" + escapeHtml(cell) + "</td>").join("") + "</tr>").join("");
+  return "<table><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>";
+}
+
+function htmlText(content: string): string {
+  const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const output: string[] = [];
+  let list: string[] = [];
+  const flush = () => { if (list.length) output.push("<ul>" + list.map((item) => "<li>" + escapeHtml(item.replace(/^[-•]\s*/, "")) + "</li>").join("") + "</ul>"); list = []; };
+  for (const line of lines) {
+    if (/^[-•]\s+/.test(line)) list.push(line);
+    else { flush(); output.push("<p>" + escapeHtml(line) + "</p>"); }
+  }
+  flush();
+  return output.join("");
+}
+
 function downloadReportPdf(report: ReportResponse, request: ReportRequest) {
   const printWindow = window.open("", "_blank");
-  if (!printWindow) {
-    window.alert("Allow pop-ups for this site to download the report as PDF.");
-    return;
-  }
-
+  if (!printWindow) { window.alert("Allow pop-ups for this site to download the report as PDF."); return; }
   const sections = report.sections.map((section, index) => {
-    const isJson = section.title === "Forecast evaluation and statistical tests"
-      && extractJson(section.content) !== null;
-    const body = isJson
-      ? `<details><summary>Expanded statistical test data</summary><pre>${escapeHtml(JSON.stringify(extractJson(section.content), null, 2))}</pre></details>`
-      : `<p>${escapeHtml(section.content)}</p>`;
-    const metrics = Object.entries(section.metrics ?? {}).map(([key, value]) =>
-      `<span><b>${escapeHtml(key)}</b> ${escapeHtml(formatMetric(value))}</span>`).join("");
-    return `<section><h2>${String(index + 1).padStart(2, "0")} · ${escapeHtml(section.title)}</h2>${body}${metrics ? `<div class="metrics">${metrics}</div>` : ""}</section>`;
+    const parsed = parseReportSection(section.title, section.content);
+    let body = "";
+    if (parsed.kind === "table" && parsed.headers && parsed.rows) {
+      body = htmlTable(parsed.headers, parsed.rows);
+      if (parsed.notes?.length) body += '<div class="notes">' + htmlText(parsed.notes.join("\n")) + "</div>";
+    } else if (parsed.kind === "stats" && parsed.stats) {
+      body = Object.entries(parsed.stats).map(([asset, result]) => {
+        const rows = Object.entries(result.model_metrics ?? {}).map(([model, metrics]) => [model, formatValue(metrics.MAE?.value, 6), formatValue(metrics.RMSE?.value, 6), formatValue(metrics.QLIKE?.value, 6), String(result.observation_counts?.[model] ?? "—")]);
+        return "<h3>" + escapeHtml(asset) + "</h3>" + htmlTable(["Model", "MAE", "RMSE", "QLIKE", "N"], rows);
+      }).join("");
+    } else body = htmlText(parsed.text ?? section.content);
+    const metrics = Object.entries(section.metrics ?? {}).map(([key, value]) => "<span><b>" + escapeHtml(key.replaceAll("_", " ")) + "</b>" + escapeHtml(formatMetric(value)) + "</span>").join("");
+    return '<section><div class="kicker">SECTION ' + String(index + 1).padStart(2, "0") + "</div><h2>" + escapeHtml(section.title) + "</h2>" + body + (metrics ? '<div class="metrics">' + metrics + "</div>" : "") + "</section>";
   }).join("");
-
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(report.report_type)} — ${escapeHtml(report.experiment_name)}</title><style>
-    @page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:10pt/1.55 Arial,sans-serif;color:#202832;margin:0}
-    header{border-bottom:2px solid #b96e2c;padding-bottom:14px;margin-bottom:20px}h1{font-size:22pt;margin:0 0 6px}
-    .eyebrow{font-size:8pt;letter-spacing:2px;color:#a65d24;font-weight:700} .meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
-    .meta div{background:#f3f1ed;padding:9px;border-radius:5px}.meta small{display:block;color:#69717b;text-transform:uppercase;font-size:7pt;margin-bottom:3px}
-    section{break-inside:avoid;margin:20px 0}h2{font-size:13pt;border-bottom:1px solid #dedbd5;padding-bottom:7px}
-    p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:7pt}
-    .metrics{display:flex;flex-wrap:wrap;gap:8px}.metrics span{background:#f3f1ed;padding:6px 8px;border-radius:4px}
-    details{display:none}footer{border-top:1px solid #ddd;margin-top:24px;padding-top:8px;color:#69717b;font-size:8pt}
-    table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}
-    </style></head><body><header><div class="eyebrow">AVF / TRPDE · QUANTITATIVE RESEARCH</div><h1>${escapeHtml(report.report_type.replaceAll("_"," "))}</h1>
-    <div>${escapeHtml(report.experiment_name)}</div><div class="meta">
-    <div><small>Dataset</small>${escapeHtml(report.dataset_name)}</div>
-    <div><small>Status</small>${escapeHtml(report.status)}</div>
-    <div><small>Generated</small>${escapeHtml(formatDateTime(report.generated_at))}</div>
-    <div><small>Analysis window</small>${escapeHtml(formatDateTime(request.start_timestamp))} – ${escapeHtml(formatDateTime(request.end_timestamp))}</div>
-    </div></header>${sections}<footer>Generated from persisted AVF-TRPDE research outputs. Historical results are not guarantees of future performance.</footer>
-    <script>window.addEventListener("load",()=>setTimeout(()=>window.print(),250));</script></body></html>`;
-
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
+  const title = escapeHtml(report.report_type.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + title + " — " + escapeHtml(report.experiment_name) + '</title><style>' +
+    '@page{size:A4;margin:16mm 15mm}*{box-sizing:border-box}body{font:9pt/1.5 Arial,sans-serif;color:#202a35;margin:0}' +
+    'header{border-bottom:3px solid #172b43;padding:0 0 18px;margin-bottom:22px}.eyebrow,.kicker{font-size:7pt;letter-spacing:1.6px;color:#64748b;font-weight:700;text-transform:uppercase}' +
+    'h1{font-size:25pt;line-height:1.15;margin:9px 0}.subtitle{font-size:11pt;color:#526173}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}' +
+    '.meta div{background:#f3f6f9;border:1px solid #e2e8f0;padding:9px 11px;border-radius:5px}.meta small{display:block;color:#64748b;text-transform:uppercase;font-size:6.5pt;margin-bottom:3px}' +
+    'section{margin:22px 0;break-inside:auto}h2{font-size:14pt;margin:5px 0 12px;padding-bottom:7px;border-bottom:1px solid #dbe2ea}h3{font-size:10pt;margin:16px 0 6px}' +
+    'p{margin:7px 0;overflow-wrap:anywhere}ul{margin:6px 0;padding-left:18px}li{margin:3px 0}.notes{margin-top:10px;padding:8px 10px;background:#f7f9fb;border-left:3px solid #94a3b8;font-size:8pt;color:#475569}' +
+    'table{width:100%;border-collapse:collapse;font-size:7.5pt;margin:8px 0 14px;page-break-inside:auto}thead{display:table-header-group}tr{break-inside:avoid}th{background:#edf2f7;color:#334155;font-weight:700;text-align:left}td,th{border-bottom:1px solid #dbe2ea;padding:6px 7px;vertical-align:top}' +
+    '.metrics{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.metrics span{display:flex;gap:8px;background:#f3f6f9;padding:6px 8px;border-radius:4px}.metrics b{color:#64748b;text-transform:capitalize}' +
+    'footer{border-top:1px solid #dbe2ea;margin-top:28px;padding-top:10px;color:#64748b;font-size:7.5pt}</style></head><body>' +
+    '<header><div class="eyebrow">AVF / TRPDE · QUANTITATIVE RESEARCH</div><h1>' + title + '</h1><div class="subtitle">' + escapeHtml(report.experiment_name) + '</div><div class="meta">' +
+    '<div><small>Dataset</small>' + escapeHtml(report.dataset_name) + '</div><div><small>Status</small>' + escapeHtml(report.status) + '</div>' +
+    '<div><small>Generated</small>' + escapeHtml(formatDateTime(report.generated_at)) + '</div><div><small>Analysis window</small>' + escapeHtml(formatDateTime(request.start_timestamp)) + ' – ' + escapeHtml(formatDateTime(request.end_timestamp)) + '</div></div></header>' +
+    sections + '<footer>Source: persisted AVF-TRPDE research outputs. Sampled-observation statistics are not continuous hourly performance. Historical results are not guarantees of future performance.</footer>' +
+    '<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),350));</script></body></html>';
+  printWindow.document.open(); printWindow.document.write(html); printWindow.document.close();
 }
 
 function getScopeCount(request: ReportRequest): number {
@@ -180,7 +244,6 @@ function extractJson(content: string): unknown | null {
 const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" };
 const cellStyle: React.CSSProperties = { padding: "10px 12px", textAlign: "left", borderBottom: "1px solid var(--border, #dedbd5)", verticalAlign: "top" };
 const headStyle: React.CSSProperties = { ...cellStyle, fontSize: "0.72rem", letterSpacing: ".06em", textTransform: "uppercase", color: "var(--muted, #777)" };
-const detailStyle: React.CSSProperties = { marginTop: 12, padding: 14, border: "1px solid var(--border, #dedbd5)", borderRadius: 10, background: "var(--surface-subtle, #f8f7f4)" };
 
 function DataTable({ headers, rows }: { headers: string[]; rows: Array<Array<React.ReactNode>> }) {
   return <div style={{ width: "100%", overflowX: "auto" }}>
@@ -195,49 +258,43 @@ function formatValue(value: unknown, digits = 4): string {
 }
 
 function ReportSectionContent({ title, content }: { title: string; content: string }) {
-  if (title === "Out-of-sample forecast evidence") {
-    const rows = [...content.matchAll(/-\s*([^:]+):\s*(\d+) observations across (\d+) assets\s+MAE=([^,]+),\s*RMSE=([^,]+),\s*QLIKE=([^\s]+)/g)]
-      .map((m) => [m[1], m[2], m[3], formatValue(Number(m[4])), formatValue(Number(m[5])), formatValue(Number(m[6]))]);
-    if (rows.length) return <DataTable headers={["Forecast model", "Observations", "Assets", "MAE", "RMSE", "QLIKE"]} rows={rows} />;
+  const parsed = parseReportSection(title, content);
+  if (parsed.kind === "table" && parsed.headers && parsed.rows) {
+    return <div className="report-structured-content">
+      <DataTable headers={parsed.headers} rows={parsed.rows} />
+      {parsed.notes && parsed.notes.length > 0 && <details className="report-method-notes">
+        <summary>Methodology, sampling notes & diagnostics</summary>
+        <ul>{parsed.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+      </details>}
+    </div>;
   }
-  if (title === "Tail-risk estimates") {
-    const rows = [...content.matchAll(/-\s*([^:]+):\s*(\d+) risk observations;\s*mean VaR95=([^;]+);\s*mean VaR99=([^;]+);\s*mean ES95=([^\s]+)/g)]
-      .map((m) => [m[1], m[2], formatValue(Number(m[3])), formatValue(Number(m[4])), formatValue(Number(m[5]))]);
-    if (rows.length) return <DataTable headers={["Risk model", "Observations", "Mean VaR 95%", "Mean VaR 99%", "Mean ES 95%"]} rows={rows} />;
+  if (parsed.kind === "stats" && parsed.stats) {
+    return <div className="report-statistical-assets">
+      {Object.entries(parsed.stats).map(([asset, result]) => {
+        const metricRows = Object.entries(result.model_metrics ?? {}).map(([model, metrics]) => [model, formatValue(metrics.MAE?.value, 6), formatValue(metrics.RMSE?.value, 6), formatValue(metrics.QLIKE?.value, 6), result.observation_counts?.[model] ?? "—"]);
+        const pairwiseRows = Object.entries(result.pairwise_diebold_mariano ?? {}).flatMap(([model, comparisons]) => Object.entries(comparisons).map(([opponent, test]) => [model, opponent, formatValue(test.mean_loss_difference, 6), formatValue(test.statistic, 3), formatValue(test.p_value, 4), test.observations ?? "—"]));
+        const confidence = result.model_confidence_set;
+        return <section className="report-statistical-asset" key={asset}>
+          <div className="report-statistical-asset-heading"><h5>{asset}</h5><span>{Object.keys(result.model_metrics ?? {}).length} models compared</span></div>
+          <DataTable headers={["Model", "MAE ↓", "RMSE ↓", "QLIKE", "N"]} rows={metricRows} />
+          {confidence && <p className="report-statistical-confidence">Model confidence set: <strong>{(confidence.included_models ?? []).join(", ") || "Not reported"}</strong> · p = {formatValue(confidence.p_value, 4)} · N = {confidence.observations ?? "—"}</p>}
+          {pairwiseRows.length > 0 && <details className="report-method-notes"><summary>Pairwise Diebold–Mariano tests ({pairwiseRows.length})</summary><DataTable headers={["Model", "Compared with", "Mean loss difference", "Statistic", "p-value", "N"]} rows={pairwiseRows} /></details>}
+        </section>;
+      })}
+      <details className="report-method-notes"><summary>Raw statistical payload (technical appendix)</summary><pre>{JSON.stringify({ assets: parsed.stats }, null, 2)}</pre></details>
+    </div>;
   }
-  if (title === "Portfolio results") {
-    const rows = [...content.matchAll(/-\s*([^\s]+) \(([^,]+), run_id=[^)]+\):\s*(\d+) observations; stored full-run net return=([^;]+); stored full-run max drawdown=([^;]+); selected-period net return=([^\s]+)/g)]
-      .map((m) => [m[2], m[1].replaceAll("_", " "), m[3], formatValue(Number(m[6])), m[5] === "None" ? "Unavailable" : formatValue(Number(m[5]))]);
-    if (rows.length) return <DataTable headers={["Forecast model", "Strategy", "Observations", "Selected-period return", "Max drawdown"]} rows={rows} />;
+  if (title === "Research configuration") {
+    const fields = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return <dl className="report-configuration-list">{fields.map((line, index) => {
+      const split = line.indexOf(":");
+      return <div key={index}><dt>{split > -1 ? line.slice(0, split) : "Configuration"}</dt><dd>{split > -1 ? line.slice(split + 1).trim() : line}</dd></div>;
+    })}</dl>;
   }
-  if (title === "Stress-test results") {
-    const rows = [...content.matchAll(/-\s*([^:]+):\s*status=([^;]+);\s*scenarios=(\d+);\s*valid scenarios=(\d+)/g)]
-      .map((m) => [m[1].replaceAll("_", " "), m[2], m[3], m[4]]);
-    const note = content.split(" Stress scenario results")[1];
-    if (rows.length) return <><DataTable headers={["Strategy", "Status", "Scenarios", "Valid scenarios"]} rows={rows} />{note && <p style={{ marginTop: 12, lineHeight: 1.6 }}>{"Stress scenario results " + note}</p>}</>;
-  }
-  if (title === "Forecast evaluation and statistical tests") {
-    const parsed = extractJson(content);
-    if (parsed && typeof parsed === "object" && "assets" in parsed) {
-      const assets = (parsed as { assets: Record<string, StatisticalAsset> }).assets;
-      return <div style={{ display: "grid", gap: 14 }}>
-        {Object.entries(assets).map(([asset, result]) => {
-          const metricRows = Object.entries(result.model_metrics ?? {}).map(([model, metrics]) => [model, formatValue(metrics.MAE?.value), formatValue(metrics.RMSE?.value), formatValue(metrics.QLIKE?.value), result.observation_counts?.[model] ?? "—"]);
-          const pairwiseRows = Object.entries(result.pairwise_diebold_mariano ?? {}).flatMap(([model, comparisons]) => Object.entries(comparisons).map(([opponent, test]) => [model, opponent, formatValue(test.mean_loss_difference), formatValue(test.statistic, 3), formatValue(test.p_value, 4), test.observations ?? "—"]));
-          const confidence = result.model_confidence_set;
-          return <section key={asset} style={detailStyle}>
-            <h5 style={{ margin: "0 0 10px", fontSize: "1rem" }}>{asset}</h5>
-            <DataTable headers={["Model", "MAE", "RMSE", "QLIKE", "N"]} rows={metricRows} />
-            {confidence && <p style={{ margin: "10px 0 0", fontSize: ".84rem", lineHeight: 1.5 }}>Model confidence set: <strong>{(confidence.included_models ?? []).join(", ") || "Not reported"}</strong>{" · "}p-value {formatValue(confidence.p_value)}{" · "}N={confidence.observations ?? "—"}</p>}
-            <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Pairwise Diebold–Mariano tests</summary><div style={{ marginTop: 10 }}><DataTable headers={["Model", "Compared with", "Mean loss difference", "Statistic", "p-value", "N"]} rows={pairwiseRows} /></div></details>
-          </section>;
-        })}
-        <details style={detailStyle}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Raw statistical output (JSON)</summary><pre style={{ overflowX: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: ".72rem", lineHeight: 1.5 }}>{JSON.stringify(parsed, null, 2)}</pre></details>
-      </div>;
-    }
-  }
-  if (title === "Research configuration") return <p style={{ margin: 0, lineHeight: 1.7 }}>{content.replace(/\s+/g, " ").trim()}</p>;
-  return <p style={{ margin: 0, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{content}</p>;
+  const lines = (parsed.text ?? content).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return <div className="report-readable-text">{lines.map((line, index) => /^[-•]\s+/.test(line)
+    ? <p className="report-readable-bullet" key={index}>{line.replace(/^[-•]\s+/, "")}</p>
+    : <p key={index}>{line}</p>)}</div>;
 }
 
 export default function Reports() {
