@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title id="title">AVF-TRPDE</title>
-  <rect width="64" height="64" rx="14" fill="#101d25"/>
-  <path d="M12 43 25 17h7l13 26h-8l-2.8-6H22.8L20 43h-8Zm13.8-12h6.6L29.1 24l-3.3 7Z" fill="#eaf5f6"/>
-  <path d="M43 18h9v28h-9z" fill="#63c7d0"/>
-  <path d="M47.5 11v8" stroke="#63c7d0" stroke-width="3" stroke-linecap="round"/>
+  <rect width="64" height="64" rx="14" fill="#202a30"/>
+  <path d="M12 43 25 17h7l13 26h-8l-2.8-6H22.8L20 43h-8Zm13.8-12h6.6L29.1 24l-3.3 7Z" fill="#f7f6f2"/>
+  <path d="M43 18h9v28h-9z" fill="#bd7136"/>
+  <path d="M47.5 11v8" stroke="#bd7136" stroke-width="3" stroke-linecap="round"/>
 </svg>
