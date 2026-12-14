@@ -7,6 +7,9 @@ import { getHealth } from "../api/system";
 
 type Counts = { datasets: number | null; experiments: number | null; api: "checking" | "online" | "offline" };
 
+// Keep the last health result while navigating between workspace pages.
+let cachedApiStatus: Counts["api"] = "checking";
+
 const workbenches = [
   { id: "01", title: "Dataset registry", detail: "Register market histories, inspect coverage and establish the asset universe before modelling.", tag: "INPUT", path: "/datasets", icon: Database },
   { id: "02", title: "Experiment design", detail: "Configure the model set, target, evaluation metrics and walk-forward validation window.", tag: "CONFIGURE", path: "/experiments", icon: FlaskConical },
@@ -17,18 +20,33 @@ const workbenches = [
 ];
 
 export default function Overview() {
-  const [counts, setCounts] = useState<Counts>({ datasets: null, experiments: null, api: "checking" });
+  const [counts, setCounts] = useState<Counts>({ datasets: null, experiments: null, api: cachedApiStatus });
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([getHealth(), getDatasets(), getExperiments()]).then(([health, datasets, experiments]) => {
+
+    // Health is independent of registry loading: don't keep the API badge in
+    // "Checking" while slower dataset/experiment requests are still pending.
+    getHealth()
+      .then((health) => {
+        const nextStatus = health.status === "ok" ? "online" : "offline";
+        cachedApiStatus = nextStatus;
+        if (active) setCounts((current) => ({ ...current, api: nextStatus }));
+      })
+      .catch(() => {
+        cachedApiStatus = "offline";
+        if (active) setCounts((current) => ({ ...current, api: "offline" }));
+      });
+
+    Promise.allSettled([getDatasets(), getExperiments()]).then(([datasets, experiments]) => {
       if (!active) return;
-      setCounts({
-        api: health.status === "fulfilled" && health.value.status === "ok" ? "online" : "offline",
+      setCounts((current) => ({
+        ...current,
         datasets: datasets.status === "fulfilled" ? datasets.value.count : null,
         experiments: experiments.status === "fulfilled" ? experiments.value.count : null,
-      });
+      }));
     });
+
     return () => { active = false; };
   }, []);
 
