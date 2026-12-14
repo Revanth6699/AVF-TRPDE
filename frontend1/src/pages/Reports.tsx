@@ -115,6 +115,82 @@ function getScopeCount(request: ReportRequest): number {
   ].filter(Boolean).length;
 }
 
+
+type StatisticalAsset = {
+  model_metrics?: Record<string, Record<string, { value?: number; confidence_interval?: { lower?: number; upper?: number } }>>;
+  model_confidence_set?: { included_models?: string[]; eliminated_models?: string[]; p_value?: number; observations?: number };
+  pairwise_diebold_mariano?: Record<string, Record<string, { mean_loss_difference?: number; p_value?: number; statistic?: number; observations?: number; loss?: string }>>;
+  observation_counts?: Record<string, number>;
+};
+
+function extractJson(content: string): unknown | null {
+  const start = content.indexOf("{");
+  if (start < 0) return null;
+  try { return JSON.parse(content.slice(start)); } catch { return null; }
+}
+const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" };
+const cellStyle: React.CSSProperties = { padding: "10px 12px", textAlign: "left", borderBottom: "1px solid var(--border, #dedbd5)", verticalAlign: "top" };
+const headStyle: React.CSSProperties = { ...cellStyle, fontSize: "0.72rem", letterSpacing: ".06em", textTransform: "uppercase", color: "var(--muted, #777)" };
+const detailStyle: React.CSSProperties = { marginTop: 12, padding: 14, border: "1px solid var(--border, #dedbd5)", borderRadius: 10, background: "var(--surface-subtle, #f8f7f4)" };
+
+function DataTable({ headers, rows }: { headers: string[]; rows: Array<Array<React.ReactNode>> }) {
+  return <div style={{ width: "100%", overflowX: "auto" }}>
+    <table style={tableStyle}>
+      <thead><tr>{headers.map((header) => <th key={header} style={headStyle}>{header}</th>)}</tr></thead>
+      <tbody>{rows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell} style={cellStyle}>{value ?? "—"}</td>)}</tr>)}</tbody>
+    </table>
+  </div>;
+}
+function formatValue(value: unknown, digits = 4): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
+}
+
+function ReportSectionContent({ title, content }: { title: string; content: string }) {
+  if (title === "Out-of-sample forecast evidence") {
+    const rows = [...content.matchAll(/-\\s*([^:]+):\\s*(\\d+) observations across (\\d+) assets\\s+MAE=([^,]+),\\s*RMSE=([^,]+),\\s*QLIKE=([^\\s]+)/g)]
+      .map((m) => [m[1], m[2], m[3], formatValue(Number(m[4])), formatValue(Number(m[5])), formatValue(Number(m[6]))]);
+    if (rows.length) return <DataTable headers={["Forecast model", "Observations", "Assets", "MAE", "RMSE", "QLIKE"]} rows={rows} />;
+  }
+  if (title === "Tail-risk estimates") {
+    const rows = [...content.matchAll(/-\\s*([^:]+):\\s*(\\d+) risk observations;\\s*mean VaR95=([^;]+);\\s*mean VaR99=([^;]+);\\s*mean ES95=([^\\s]+)/g)]
+      .map((m) => [m[1], m[2], formatValue(Number(m[3])), formatValue(Number(m[4])), formatValue(Number(m[5]))]);
+    if (rows.length) return <DataTable headers={["Risk model", "Observations", "Mean VaR 95%", "Mean VaR 99%", "Mean ES 95%"]} rows={rows} />;
+  }
+  if (title === "Portfolio results") {
+    const rows = [...content.matchAll(/-\\s*([^\\s]+) \\(([^,]+), run_id=[^)]+\\):\\s*(\\d+) observations; stored full-run net return=([^;]+); stored full-run max drawdown=([^;]+); selected-period net return=([^\\s]+)/g)]
+      .map((m) => [m[2], m[1].replaceAll("_", " "), m[3], formatValue(Number(m[6])), m[5] === "None" ? "Unavailable" : formatValue(Number(m[5]))]);
+    if (rows.length) return <DataTable headers={["Forecast model", "Strategy", "Observations", "Selected-period return", "Max drawdown"]} rows={rows} />;
+  }
+  if (title === "Stress-test results") {
+    const rows = [...content.matchAll(/-\\s*([^:]+):\\s*status=([^;]+);\\s*scenarios=(\\d+);\\s*valid scenarios=(\\d+)/g)]
+      .map((m) => [m[1].replaceAll("_", " "), m[2], m[3], m[4]]);
+    const note = content.split(" Stress scenario results")[1];
+    if (rows.length) return <><DataTable headers={["Strategy", "Status", "Scenarios", "Valid scenarios"]} rows={rows} />{note && <p style={{ marginTop: 12, lineHeight: 1.6 }}>{"Stress scenario results " + note}</p>}</>;
+  }
+  if (title === "Forecast evaluation and statistical tests") {
+    const parsed = extractJson(content);
+    if (parsed && typeof parsed === "object" && "assets" in parsed) {
+      const assets = (parsed as { assets: Record<string, StatisticalAsset> }).assets;
+      return <div style={{ display: "grid", gap: 14 }}>
+        {Object.entries(assets).map(([asset, result]) => {
+          const metricRows = Object.entries(result.model_metrics ?? {}).map(([model, metrics]) => [model, formatValue(metrics.MAE?.value), formatValue(metrics.RMSE?.value), formatValue(metrics.QLIKE?.value), result.observation_counts?.[model] ?? "—"]);
+          const pairwiseRows = Object.entries(result.pairwise_diebold_mariano ?? {}).flatMap(([model, comparisons]) => Object.entries(comparisons).map(([opponent, test]) => [model, opponent, formatValue(test.mean_loss_difference), formatValue(test.statistic, 3), formatValue(test.p_value, 4), test.observations ?? "—"]));
+          const confidence = result.model_confidence_set;
+          return <section key={asset} style={detailStyle}>
+            <h5 style={{ margin: "0 0 10px", fontSize: "1rem" }}>{asset}</h5>
+            <DataTable headers={["Model", "MAE", "RMSE", "QLIKE", "N"]} rows={metricRows} />
+            {confidence && <p style={{ margin: "10px 0 0", fontSize: ".84rem", lineHeight: 1.5 }}>Model confidence set: <strong>{(confidence.included_models ?? []).join(", ") || "Not reported"}</strong>{" · "}p-value {formatValue(confidence.p_value)}{" · "}N={confidence.observations ?? "—"}</p>}
+            <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Pairwise Diebold–Mariano tests</summary><div style={{ marginTop: 10 }}><DataTable headers={["Model", "Compared with", "Mean loss difference", "Statistic", "p-value", "N"]} rows={pairwiseRows} /></div></details>
+          </section>;
+        })}
+        <details style={detailStyle}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Raw statistical output (JSON)</summary><pre style={{ overflowX: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: ".72rem", lineHeight: 1.5 }}>{JSON.stringify(parsed, null, 2)}</pre></details>
+      </div>;
+    }
+  }
+  if (title === "Research configuration") return <p style={{ margin: 0, lineHeight: 1.7 }}>{content.replace(/\\s+/g, " ").trim()}</p>;
+  return <p style={{ margin: 0, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{content}</p>;
+}
+
 export default function Reports() {
   const [records, setRecords] = useState<ReportRecord[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -809,7 +885,7 @@ export default function Reports() {
                             </div>
                           </div>
 
-                          <p>{section.content}</p>
+                          <ReportSectionContent title={section.title} content={section.content} />
 
                           {Object.keys(section.metrics).length > 0 && (
                             <div className="report-metrics">
