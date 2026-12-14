@@ -509,6 +509,12 @@ def create_report(request: ReportRequest) -> ReportResponse:
     return _report_response(record)
 
 
+@router.get("", response_model=list[ReportResponse])
+def list_reports() -> list[ReportResponse]:
+    """Return every persisted report so the UI can restore its register after reload."""
+    return [_report_response(record) for record in storage.list_reports()]
+
+
 @router.get("/{experiment_name}", response_model=ReportResponse)
 def get_report(experiment_name: str, report_type: str | None = None) -> ReportResponse:
     records = storage.list_reports(experiment_name)
