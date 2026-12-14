@@ -316,10 +316,21 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             strategy = str(record.get("strategy", "strategy unavailable"))
             model_strategy_counts[(model, strategy)] = model_strategy_counts.get((model, strategy), 0) + 1
 
+            sampled_only = bool(metrics.get("sampled_return_path_only"))
             full_compound = metrics.get("sampled_observation_compound_return")
             full_drawdown = metrics.get("sampled_observation_max_drawdown")
-            if full_compound is None:
-                full_compound = metrics.get("sampled_net_compound_return")
+            if sampled_only:
+                if full_compound is None:
+                    full_compound = metrics.get("sampled_net_compound_return")
+                full_metric_label = "full-run sampled-observation"
+                window_metric_label = "report-window sampled-observation"
+            else:
+                if full_compound is None:
+                    full_compound = metrics.get("net_pnl")
+                if full_drawdown is None:
+                    full_drawdown = metrics.get("max_drawdown")
+                full_metric_label = "full-run"
+                window_metric_label = "report-window"
             window_compound, window_drawdown = _sample_path_metrics(frame["net_return"])
             gaps = full_frame["timestamp"].sort_values().diff().dropna().dt.total_seconds() / 3600.0
             median_gap = float(gaps.median()) if not gaps.empty else None
@@ -327,10 +338,10 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             run_label = f", run_id={record['run_id']}" if record.get("run_id") else ""
             lines.append(
                 f"- {strategy} ({model}{run_label}): {len(frame)} selected observations; "
-                f"full-run sampled-observation compound return={full_compound}; "
-                f"full-run sampled-observation max drawdown={full_drawdown}; "
-                f"report-window sampled-observation compound return={window_compound}; "
-                f"report-window sampled-observation max drawdown={window_drawdown}"
+                f"{full_metric_label} compound return={full_compound}; "
+                f"{full_metric_label} max drawdown={full_drawdown}; "
+                f"{window_metric_label} compound return={window_compound}; "
+                f"{window_metric_label} max drawdown={window_drawdown}"
                 f"{gap_label}{provenance_note}"
             )
 
