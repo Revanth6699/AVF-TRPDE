@@ -147,22 +147,22 @@ function formatValue(value: unknown, digits = 4): string {
 
 function ReportSectionContent({ title, content }: { title: string; content: string }) {
   if (title === "Out-of-sample forecast evidence") {
-    const rows = [...content.matchAll(/-\\s*([^:]+):\\s*(\\d+) observations across (\\d+) assets\\s+MAE=([^,]+),\\s*RMSE=([^,]+),\\s*QLIKE=([^\\s]+)/g)]
+    const rows = [...content.matchAll(/-\s*([^:]+):\s*(\d+) observations across (\d+) assets\s+MAE=([^,]+),\s*RMSE=([^,]+),\s*QLIKE=([^\s]+)/g)]
       .map((m) => [m[1], m[2], m[3], formatValue(Number(m[4])), formatValue(Number(m[5])), formatValue(Number(m[6]))]);
     if (rows.length) return <DataTable headers={["Forecast model", "Observations", "Assets", "MAE", "RMSE", "QLIKE"]} rows={rows} />;
   }
   if (title === "Tail-risk estimates") {
-    const rows = [...content.matchAll(/-\\s*([^:]+):\\s*(\\d+) risk observations;\\s*mean VaR95=([^;]+);\\s*mean VaR99=([^;]+);\\s*mean ES95=([^\\s]+)/g)]
+    const rows = [...content.matchAll(/-\s*([^:]+):\s*(\d+) risk observations;\s*mean VaR95=([^;]+);\s*mean VaR99=([^;]+);\s*mean ES95=([^\s]+)/g)]
       .map((m) => [m[1], m[2], formatValue(Number(m[3])), formatValue(Number(m[4])), formatValue(Number(m[5]))]);
     if (rows.length) return <DataTable headers={["Risk model", "Observations", "Mean VaR 95%", "Mean VaR 99%", "Mean ES 95%"]} rows={rows} />;
   }
   if (title === "Portfolio results") {
-    const rows = [...content.matchAll(/-\\s*([^\\s]+) \\(([^,]+), run_id=[^)]+\\):\\s*(\\d+) observations; stored full-run net return=([^;]+); stored full-run max drawdown=([^;]+); selected-period net return=([^\\s]+)/g)]
+    const rows = [...content.matchAll(/-\s*([^\s]+) \(([^,]+), run_id=[^)]+\):\s*(\d+) observations; stored full-run net return=([^;]+); stored full-run max drawdown=([^;]+); selected-period net return=([^\s]+)/g)]
       .map((m) => [m[2], m[1].replaceAll("_", " "), m[3], formatValue(Number(m[6])), m[5] === "None" ? "Unavailable" : formatValue(Number(m[5]))]);
     if (rows.length) return <DataTable headers={["Forecast model", "Strategy", "Observations", "Selected-period return", "Max drawdown"]} rows={rows} />;
   }
   if (title === "Stress-test results") {
-    const rows = [...content.matchAll(/-\\s*([^:]+):\\s*status=([^;]+);\\s*scenarios=(\\d+);\\s*valid scenarios=(\\d+)/g)]
+    const rows = [...content.matchAll(/-\s*([^:]+):\s*status=([^;]+);\s*scenarios=(\d+);\s*valid scenarios=(\d+)/g)]
       .map((m) => [m[1].replaceAll("_", " "), m[2], m[3], m[4]]);
     const note = content.split(" Stress scenario results")[1];
     if (rows.length) return <><DataTable headers={["Strategy", "Status", "Scenarios", "Valid scenarios"]} rows={rows} />{note && <p style={{ marginTop: 12, lineHeight: 1.6 }}>{"Stress scenario results " + note}</p>}</>;
@@ -187,7 +187,7 @@ function ReportSectionContent({ title, content }: { title: string; content: stri
       </div>;
     }
   }
-  if (title === "Research configuration") return <p style={{ margin: 0, lineHeight: 1.7 }}>{content.replace(/\\s+/g, " ").trim()}</p>;
+  if (title === "Research configuration") return <p style={{ margin: 0, lineHeight: 1.7 }}>{content.replace(/\s+/g, " ").trim()}</p>;
   return <p style={{ margin: 0, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{content}</p>;
 }
 
