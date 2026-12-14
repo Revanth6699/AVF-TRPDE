@@ -147,7 +147,7 @@ export default function Reports() {
           };
           return {
             response,
-            request: {
+            request: response.request ?? {
               ...EMPTY_FORM,
               experiment_name: response.experiment_name,
               dataset_name: response.dataset_name,
