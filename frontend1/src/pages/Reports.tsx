@@ -161,9 +161,6 @@ function parseReportSection(title: string, content: string): ParsedReportSection
   return { kind: "text", text: content };
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
-}
 
 function htmlTable(headers: string[], rows: string[][]): string {
   const head = headers.map((header) => "<th>" + escapeHtml(header) + "</th>").join("");
@@ -247,7 +244,6 @@ function extractJson(content: string): unknown | null {
 const tableStyle: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" };
 const cellStyle: React.CSSProperties = { padding: "10px 12px", textAlign: "left", borderBottom: "1px solid var(--border, #dedbd5)", verticalAlign: "top" };
 const headStyle: React.CSSProperties = { ...cellStyle, fontSize: "0.72rem", letterSpacing: ".06em", textTransform: "uppercase", color: "var(--muted, #777)" };
-const detailStyle: React.CSSProperties = { marginTop: 12, padding: 14, border: "1px solid var(--border, #dedbd5)", borderRadius: 10, background: "var(--surface-subtle, #f8f7f4)" };
 
 function DataTable({ headers, rows }: { headers: string[]; rows: Array<Array<React.ReactNode>> }) {
   return <div style={{ width: "100%", overflowX: "auto" }}>
