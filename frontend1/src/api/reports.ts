@@ -59,6 +59,11 @@ export interface ReportRunResponse {
   conclusion: ResearchConclusion | null;
 }
 
+export async function listReports(): Promise<ReportResponse[]> {
+  const response = await apiClient.get<ReportResponse[]>("/reports");
+  return response.data;
+}
+
 export async function createReport(
   payload: ReportRequest,
 ): Promise<ReportResponse> {
