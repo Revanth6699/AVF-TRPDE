@@ -230,10 +230,17 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
                 f"mean ES95={pd.to_numeric(frame['es_95']).mean():.8g}"
             )
             backtest_lines.extend(_build_var_backtest_lines(record, frame))
-            timestamp_gaps = frame.groupby("asset_id")["timestamp"].apply(
-                lambda values: pd.to_datetime(values).sort_values().diff().dropna().dt.total_seconds() / 3600.0
-            )
-            gap_values = [float(value) for gaps in timestamp_gaps for value in gaps if pd.notna(value)]
+            gap_values: list[float] = []
+            for _, asset_group in frame.groupby("asset_id"):
+                gaps = (
+                    pd.to_datetime(asset_group["timestamp"])
+                    .sort_values()
+                    .diff()
+                    .dropna()
+                    .dt.total_seconds()
+                    / 3600.0
+                )
+                gap_values.extend(float(value) for value in gaps if pd.notna(value))
             if gap_values:
                 lines.append(
                     f"  Sampling note: median gap between saved risk observations="
