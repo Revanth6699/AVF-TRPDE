@@ -864,7 +864,7 @@ export default function Experiments() {
                         ))}
                       </tbody>
                     </table>
-                    {forecast.observation_count > 100 && <p className="experiment-results-note">Showing the first 100 of {forecast.observation_count.toLocaleString()} saved observations.</p>}
+                    {forecast.forecasts.length > 5 && <p className="experiment-results-note">Scroll inside this table to view all {forecast.forecasts.length.toLocaleString()} saved observations.</p>}
                   </div>
                 ))}
               </div>
