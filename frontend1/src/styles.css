@@ -10864,10 +10864,20 @@ tr:hover td { background: var(--surface-hover); }
 
 /* Previously saved out-of-sample forecasts — keep longer model histories inside each table */
 .saved-forecast-table-scroll {
+  display: block;
+  height: 248px;
   max-height: 248px;
-  overflow: auto;
+  min-height: 248px;
+  overflow-x: auto !important;
+  overflow-y: auto !important;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+.saved-forecast-table-scroll > table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .saved-forecast-table-scroll thead {
   position: sticky;
