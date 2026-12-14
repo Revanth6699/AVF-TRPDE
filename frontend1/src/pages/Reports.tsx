@@ -36,17 +36,17 @@ type ReportRecord = {
 };
 
 const REPORT_TYPE_SUGGESTIONS = [
-  "Full Research Report",
-  "Volatility & Forecasting",
-  "Tail-Risk Analysis",
-  "Portfolio Decision Report",
-  "Stress & Robustness Report",
+  { label: "Full Research Report", value: "full_research_report" },
+  { label: "Volatility & Forecasting", value: "volatility_forecasting" },
+  { label: "Tail-Risk Analysis", value: "tail_risk_analysis" },
+  { label: "Portfolio Decision Report", value: "portfolio_decision_report" },
+  { label: "Stress & Robustness Report", value: "stress_robustness_report" },
 ];
 
 const EMPTY_FORM: ReportRequest = {
   experiment_name: "",
   dataset_name: "",
-  report_type: "Full Research Report",
+  report_type: "full_research_report",
   start_timestamp: "",
   end_timestamp: "",
   include_forecasts: true,
@@ -942,24 +942,24 @@ export default function Reports() {
                         event.target.value,
                       )
                     }
-                    placeholder="e.g. Full Research Report"
+                    placeholder="e.g. full_research_report"
                   />
 
                   <div className="report-type-suggestions">
                     {REPORT_TYPE_SUGGESTIONS.map((suggestion) => (
                       <button
                         type="button"
-                        key={suggestion}
+                        key={suggestion.value}
                         className={
-                          form.report_type === suggestion
+                          form.report_type === suggestion.value
                             ? "suggestion-chip is-active"
                             : "suggestion-chip"
                         }
                         onClick={() =>
-                          updateForm("report_type", suggestion)
+                          updateForm("report_type", suggestion.value)
                         }
                       >
-                        {suggestion}
+                        {suggestion.label}
                       </button>
                     ))}
                   </div>
