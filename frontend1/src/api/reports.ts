@@ -26,6 +26,7 @@ export interface ReportResponse {
   generated_at: string;
   sections: ReportSection[];
   status: string;
+  request?: ReportRequest | null;
 }
 
 export interface ResearchConclusion {
