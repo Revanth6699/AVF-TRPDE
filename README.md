@@ -49,6 +49,27 @@ The platform provides an end-to-end workflow for quantitative volatility and por
 
 Model names indicate implemented research methods; they do not imply that one model is consistently superior. Results depend on the selected dataset, evaluation window and configuration.
 
+## Evaluated market data and research coverage
+
+The main documented empirical benchmark uses **Binance Spot hourly OHLCV market data** across five cryptocurrency pairs:
+
+| Dataset | Instruments | Frequency | Observation records | UTC date range |
+|---|---:|---:|---:|---|
+| Binance Spot Multi-Asset Hourly 2023-2026 | BNBUSDT, BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT (5 assets) | 1 hour | **160,800 rows** | 2023-04-01 00:00 to 2026-11-30 23:00 |
+
+The source observations contain timestamped open, high, low, close and volume values for each asset. The benchmark's registered full research report records the following evaluation coverage:
+
+| Research component | Recorded coverage |
+|---|---:|
+| Out-of-sample volatility forecasts | **2,475 observations per model**, across 5 assets |
+| Tail-risk evaluation | **1,225 observations per model** |
+| Portfolio analysis | **16 model-strategy records** |
+| Stress testing | **5 valid scenarios for each of 4 strategies** |
+
+These counts describe different stages of the workflow and must not be added together as if they were unique market-data rows. The 160,800 figure is the raw dataset row count; forecast and risk counts are evaluation observations, while portfolio and stress counts refer to saved analysis records/scenarios.
+
+**Coverage caveats:** the saved hourly experiment was found to have a median timestamp gap of approximately 61 hours, so the hourly label does not mean every asset has a complete, uninterrupted hourly series. The 16 portfolio records also contain an uneven model-strategy combination set (one duplicate and one missing combination). Portfolio return and maximum-drawdown values were not available in that full-run report. These limitations should be considered when interpreting the results; the counts are coverage documentation, not evidence that the models are accurate or profitable.
+
 ## Technology stack
 
 - **Frontend:** React, TypeScript, Vite, React Router, Recharts
