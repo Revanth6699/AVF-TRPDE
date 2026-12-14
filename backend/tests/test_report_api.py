@@ -161,9 +161,9 @@ def test_report_uses_sampled_portfolio_metrics_for_irregular_return_series(tmp_p
             ],
             "performance": {
                 "net_pnl": None, "max_drawdown": None,
-                "sampled_observation_compound_return": -0.050192,
-                "sampled_observation_max_drawdown": -0.050192,
-                "sampled_net_compound_return": -0.050192,
+                "sampled_observation_compound_return": -0.049792,
+                "sampled_observation_max_drawdown": -0.02,
+                "sampled_net_compound_return": -0.049792,
                 "sampled_return_path_only": 1,
                 "sampling_gap_multiple": 61,
             },
@@ -181,7 +181,9 @@ def test_report_uses_sampled_portfolio_metrics_for_irregular_return_series(tmp_p
     sections = {section.title: section.content for section in reports._build_sections(request, start, end)}
     portfolio = sections["Portfolio results"]
     assert "risk_targeted (XGBoost, run_id=run-sampled-xgb)" in portfolio
-    assert "full-run sampled-observation compound return=-0.050192" in portfolio
+    assert "full-run sampled-observation compound return=-0.049792" in portfolio
+    assert "report-window sampled-observation compound return=-0.049792" in portfolio
+    assert "report-window sampled-observation max drawdown=-0.02" in portfolio
     assert "median saved-observation gap=61h" in portfolio
     assert "not continuous hourly-period returns or drawdowns" in portfolio
     assert "selected-period net return=" not in portfolio
