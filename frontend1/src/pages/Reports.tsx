@@ -460,6 +460,22 @@ export default function Reports() {
     try {
       const result = await runReport(selectedRecord.request);
 
+      // The run endpoint returns workflow status; reload the persisted report
+      // so the selected panel immediately displays the newly generated sections.
+      if (selectedIndex !== null) {
+        try {
+          const refreshed = await getReport(
+            selectedRecord.response.experiment_name,
+            selectedRecord.response.report_type,
+          );
+          setRecords((current) => current.map((record, index) =>
+            index === selectedIndex ? { ...record, response: refreshed } : record,
+          ));
+        } catch {
+          // Keep the run result visible even if the follow-up read is temporarily unavailable.
+        }
+      }
+
       setRunResult(result);
     } catch (requestError) {
       setError(
