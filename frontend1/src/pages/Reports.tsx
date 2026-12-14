@@ -6,6 +6,7 @@ import {
   BarChart3,
   CheckCircle2,
   ClipboardList,
+  Download,
   FileBarChart,
   FileCheck2,
   FileText,
@@ -103,6 +104,54 @@ function formatMetric(value: number): string {
   }
 
   return value.toFixed(4);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character] ?? character);
+}
+
+function downloadReportPdf(report: ReportResponse, request: ReportRequest) {
+  const printWindow = window.open("", "_blank", "noopener,noreferrer");
+  if (!printWindow) {
+    window.alert("Allow pop-ups for this site to download the report as PDF.");
+    return;
+  }
+
+  const sections = report.sections.map((section, index) => {
+    const isJson = section.title === "Forecast evaluation and statistical tests"
+      && extractJson(section.content) !== null;
+    const body = isJson
+      ? `<details><summary>Expanded statistical test data</summary><pre>${escapeHtml(JSON.stringify(extractJson(section.content), null, 2))}</pre></details>`
+      : `<p>${escapeHtml(section.content)}</p>`;
+    const metrics = Object.entries(section.metrics ?? {}).map(([key, value]) =>
+      `<span><b>${escapeHtml(key)}</b> ${escapeHtml(formatMetric(value))}</span>`).join("");
+    return `<section><h2>${String(index + 1).padStart(2, "0")} · ${escapeHtml(section.title)}</h2>${body}${metrics ? `<div class="metrics">${metrics}</div>` : ""}</section>`;
+  }).join("");
+
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(report.report_type)} — ${escapeHtml(report.experiment_name)}</title><style>
+    @page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:10pt/1.55 Arial,sans-serif;color:#202832;margin:0}
+    header{border-bottom:2px solid #b96e2c;padding-bottom:14px;margin-bottom:20px}h1{font-size:22pt;margin:0 0 6px}
+    .eyebrow{font-size:8pt;letter-spacing:2px;color:#a65d24;font-weight:700} .meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+    .meta div{background:#f3f1ed;padding:9px;border-radius:5px}.meta small{display:block;color:#69717b;text-transform:uppercase;font-size:7pt;margin-bottom:3px}
+    section{break-inside:avoid;margin:20px 0}h2{font-size:13pt;border-bottom:1px solid #dedbd5;padding-bottom:7px}
+    p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:7pt}
+    .metrics{display:flex;flex-wrap:wrap;gap:8px}.metrics span{background:#f3f1ed;padding:6px 8px;border-radius:4px}
+    details{display:none}footer{border-top:1px solid #ddd;margin-top:24px;padding-top:8px;color:#69717b;font-size:8pt}
+    table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}
+    </style></head><body><header><div class="eyebrow">AVF / TRPDE · QUANTITATIVE RESEARCH</div><h1>${escapeHtml(report.report_type.replaceAll("_"," "))}</h1>
+    <div>${escapeHtml(report.experiment_name)}</div><div class="meta">
+    <div><small>Dataset</small>${escapeHtml(report.dataset_name)}</div>
+    <div><small>Status</small>${escapeHtml(report.status)}</div>
+    <div><small>Generated</small>${escapeHtml(formatDateTime(report.generated_at))}</div>
+    <div><small>Analysis window</small>${escapeHtml(formatDateTime(request.start_timestamp))} – ${escapeHtml(formatDateTime(request.end_timestamp))}</div>
+    </div></header>${sections}<footer>Generated from persisted AVF-TRPDE research outputs. Historical results are not guarantees of future performance.</footer>
+    <script>window.addEventListener("load",()=>setTimeout(()=>window.print(),250));</script></body></html>`;
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
 }
 
 function getScopeCount(request: ReportRequest): number {
@@ -769,6 +818,17 @@ export default function Reports() {
                     className={isRefreshing ? "spin" : ""}
                   />
                   {isRefreshing ? "Refreshing..." : "Refresh"}
+                </button>
+
+                <button
+                  type="button"
+                  className="secondary-button compact"
+                  onClick={() => downloadReportPdf(selectedRecord.response, selectedRecord.request)}
+                  disabled={selectedRecord.response.sections.length === 0}
+                  title={selectedRecord.response.sections.length === 0 ? "Generate the report before downloading" : "Download report as PDF"}
+                >
+                  <Download size={15} />
+                  Download PDF
                 </button>
 
                 <button
