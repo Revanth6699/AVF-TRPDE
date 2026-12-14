@@ -1065,6 +1065,29 @@ class DuckDBStorage:
             finally:
                 connection.close()
 
+    def upsert_stress_result(self, record: dict[str, Any]) -> None:
+        """Replace a strategy's stress snapshot after a successful recomputation."""
+        with self._write_lock:
+            connection = self._connect()
+            try:
+                connection.execute(
+                    """
+                    INSERT OR REPLACE INTO stress_results (
+                        experiment_name, strategy, results, summary, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        record["experiment_name"],
+                        record["strategy"],
+                        self._json_dump(record["results"]),
+                        self._json_dump(record["summary"]),
+                        record.get("status", "completed"),
+                        self._timestamp(),
+                    ],
+                )
+            finally:
+                connection.close()
+
     def get_stress_result(
         self, experiment_name: str, strategy: str
     ) -> dict[str, Any] | None:
@@ -1578,6 +1601,10 @@ class SupabaseDuckDBStorage(DuckDBStorage):
     def save_stress_result(self, record: dict[str, Any]) -> None:
         self._persist_result("stress", record, "strategy")
         super().save_stress_result(record)
+
+    def upsert_stress_result(self, record: dict[str, Any]) -> None:
+        self._persist_result("stress", record, "strategy", upsert=True)
+        super().upsert_stress_result(record)
 
     def save_report(self, record: dict[str, Any]) -> None:
         self._persist_report(record)
