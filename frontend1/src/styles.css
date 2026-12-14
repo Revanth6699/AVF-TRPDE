@@ -10860,3 +10860,26 @@ tr:hover td { background: var(--surface-hover); }
   .risk-diagnostics > div { grid-template-columns: minmax(0, 1fr); }
   .risk-diagnostics > div strong { text-align: left; }
 }
+
+
+/* Previously saved out-of-sample forecasts — keep longer model histories inside each table */
+.saved-forecast-table-scroll {
+  max-height: 248px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.saved-forecast-table-scroll thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.saved-forecast-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-raised);
+}
+.saved-forecast-table-scroll tbody tr {
+  height: 39px;
+}
