@@ -14,6 +14,9 @@ from fastapi import APIRouter, HTTPException, status
 
 from backend.app.experiments.artifacts import ExperimentArtifactError, load_experiment_metadata
 from backend.app.research.evaluation.forecast_metrics import ForecastMetricError, calculate_forecast_metrics
+from backend.app.risk.christoffersen import christoffersen_test
+from backend.app.risk.kupiec import kupiec_unconditional_coverage
+from backend.app.api.v1.risk_research import _exact_coverage_diagnostic
 from backend.app.schemas.report import ReportArtifact, ReportGenerationResult, ReportRequest, ReportResponse, ReportRunResponse, ReportSection
 from backend.app.storage import RecordExistsError, storage
 
@@ -67,6 +70,85 @@ def _json_safe(value: Any) -> Any:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+
+def _sample_path_metrics(returns: pd.Series) -> tuple[float | None, float | None]:
+    """Summarize sampled observations without implying a continuous hourly path."""
+    values = pd.to_numeric(returns, errors="coerce").dropna()
+    if values.empty or (values <= -1.0).any():
+        return None, None
+    wealth = (1.0 + values).cumprod()
+    return float(wealth.iloc[-1] - 1.0), float((wealth / wealth.cummax() - 1.0).min())
+
+
+def _build_var_backtest_lines(record: dict[str, Any], frame: pd.DataFrame) -> list[str]:
+    """Build reproducible VaR coverage, exception-clustering and score diagnostics."""
+    lines: list[str] = []
+    model = str(record.get("model", "unknown model"))
+    for asset_id, group in frame.groupby("asset_id", sort=True):
+        group = group.sort_values("timestamp")
+        actual_returns = pd.to_numeric(group["actual_return"], errors="coerce").to_numpy(dtype=float)
+        losses = -actual_returns
+        for confidence, var_column in ((0.95, "var_95"), (0.99, "var_99")):
+            var_forecasts = pd.to_numeric(group[var_column], errors="coerce").to_numpy(dtype=float)
+            if not np.isfinite(actual_returns).all() or not np.isfinite(var_forecasts).all():
+                lines.append(f"- {model} / {asset_id} / VaR{int(confidence * 100)}: skipped; non-finite inputs.")
+                continue
+            try:
+                kupiec = kupiec_unconditional_coverage(actual_returns, var_forecasts, confidence)
+                christoffersen = christoffersen_test(actual_returns, var_forecasts, confidence)
+                exact = _exact_coverage_diagnostic(
+                    kupiec.exception_count, kupiec.observation_count, kupiec.expected_exception_rate
+                )
+            except (ValueError, FloatingPointError) as exc:
+                lines.append(f"- {model} / {asset_id} / VaR{int(confidence * 100)}: diagnostics unavailable ({exc}).")
+                continue
+
+            expected_exceptions = kupiec.observation_count * kupiec.expected_exception_rate
+            coverage_p = exact["exact_binomial_p_value"] if expected_exceptions < 5 else kupiec.p_value
+            coverage_method = "exact binomial" if expected_exceptions < 5 else "Kupiec LR"
+            exceptions = actual_returns <= -var_forecasts
+            quantile_score = float(np.mean(
+                (confidence - (losses < var_forecasts).astype(float)) * (losses - var_forecasts)
+            ))
+            lines.append(
+                f"- {model} / {asset_id} / VaR{int(confidence * 100)}: "
+                f"{kupiec.exception_count}/{kupiec.observation_count} exceptions "
+                f"({kupiec.observed_exception_rate:.3%}; expected {kupiec.expected_exception_rate:.3%}); "
+                f"{coverage_method} p={coverage_p:.5g}; "
+                f"Christoffersen independence p={christoffersen.independence_p_value:.5g}; "
+                f"conditional-coverage p={christoffersen.conditional_coverage_p_value:.5g}; "
+                f"exception transitions n01={christoffersen.n01}, n11={christoffersen.n11}; "
+                f"VaR quantile score={quantile_score:.8g}."
+            )
+            if expected_exceptions < 5:
+                lines.append(
+                    f"  Finite-sample 95% exception-rate CI="
+                    f"[{exact['exception_rate_ci_95_lower']:.3%}, "
+                    f"{exact['exception_rate_ci_95_upper']:.3%}]; "
+                    "interpret the asymptotic Kupiec p-value cautiously."
+                )
+            if confidence == 0.95 and "es_95" in group:
+                es_forecasts = pd.to_numeric(group["es_95"], errors="coerce").to_numpy(dtype=float)
+                if np.isfinite(es_forecasts).all() and exceptions.any():
+                    if int(exceptions.sum()) >= 5:
+                        realized_tail_mean = float(np.mean(losses[exceptions]))
+                        forecast_tail_mean = float(np.mean(es_forecasts[exceptions]))
+                        lines.append(
+                            f"  ES95 descriptive calibration: realized exception-tail mean="
+                            f"{realized_tail_mean:.8g}; forecast ES on exception dates="
+                            f"{forecast_tail_mean:.8g}; difference="
+                            f"{realized_tail_mean - forecast_tail_mean:.8g}."
+                        )
+                    else:
+                        lines.append(
+                            f"  ES95 calibration not estimated: only {int(exceptions.sum())} "
+                            "VaR95 exceptions; at least 5 are required."
+                        )
+                elif not exceptions.any():
+                    lines.append("  ES95 calibration not estimated: no VaR95 exceptions.")
+    return lines
 
 
 def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timestamp) -> list[ReportSection]:
@@ -129,6 +211,7 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
 
     if request.include_risk:
         lines = []
+        backtest_lines = []
         for record in storage.list_risks(request.experiment_name):
             if record["dataset_name"] != request.dataset_name:
                 continue
@@ -137,16 +220,45 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
                 continue
             frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
             frame = frame.loc[frame["timestamp"].between(start, end, inclusive="both")]
-            if not frame.empty:
+            if frame.empty:
+                continue
+            lines.append(
+                f"- {record['model']}: {len(frame)} risk observations across "
+                f"{frame['asset_id'].nunique()} assets; "
+                f"mean VaR95={pd.to_numeric(frame['var_95']).mean():.8g}; "
+                f"mean VaR99={pd.to_numeric(frame['var_99']).mean():.8g}; "
+                f"mean ES95={pd.to_numeric(frame['es_95']).mean():.8g}"
+            )
+            backtest_lines.extend(_build_var_backtest_lines(record, frame))
+            timestamp_gaps = frame.groupby("asset_id")["timestamp"].apply(
+                lambda values: pd.to_datetime(values).sort_values().diff().dropna().dt.total_seconds() / 3600.0
+            )
+            gap_values = [float(value) for gaps in timestamp_gaps for value in gaps if pd.notna(value)]
+            if gap_values:
                 lines.append(
-                    f"- {record['model']}: {len(frame)} risk observations; "
-                    f"mean VaR95={pd.to_numeric(frame['var_95']).mean():.8g}; "
-                    f"mean VaR99={pd.to_numeric(frame['var_99']).mean():.8g}; "
-                    f"mean ES95={pd.to_numeric(frame['es_95']).mean():.8g}"
+                    f"  Sampling note: median gap between saved risk observations="
+                    f"{float(np.median(gap_values)):.3g} hours; exception transitions are "
+                    "evaluated across consecutive saved observations, not every intervening hour."
                 )
         sections.append(ReportSection(
             title="Tail-risk estimates",
             content="\n".join(lines) if lines else "No persisted FHS VaR/ES observations matched the requested period. No risk values were generated for this report.",
+            metrics={},
+        ))
+        sections.append(ReportSection(
+            title="VaR backtesting and risk forecast evaluation",
+            content=(
+                "\n".join(backtest_lines)
+                if backtest_lines
+                else "No VaR backtesting results could be calculated because no persisted risk observations matched the requested period."
+            ) + (
+                "\n\nMethodology: exceptions are realized losses greater than or equal to the positive VaR loss threshold. "
+                "Kupiec unconditional coverage and Christoffersen independence/conditional-coverage tests are reported. "
+                "When fewer than five exceptions are expected, exact binomial coverage inference and a Clopper-Pearson interval "
+                "are primary because the asymptotic chi-square approximation is weak in that finite-sample setting. "
+                "VaR quantile scores are lower-is-better. ES95 calibration is descriptive and is omitted when fewer than five "
+                "VaR95 exceptions are available; it is not a standalone formal ES backtest."
+            ),
             metrics={},
         ))
 
@@ -161,30 +273,80 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
             if record.get("dataset_name") == request.dataset_name
             and record.get("status") == "completed"
         ]
-        portfolio_records.sort(key=lambda item: str(item.get("created_at", "")))
+        # Older and immutable-run stores can expose the same run through both readers.
+        unique_records: dict[str, dict[str, Any]] = {}
+        for index, record in enumerate(portfolio_records):
+            identity = str(record.get("run_id") or f"legacy-{index}")
+            unique_records[identity] = record
+        portfolio_records = sorted(
+            unique_records.values(),
+            key=lambda item: str(item.get("created_at", "")),
+        )
+        model_strategy_counts: dict[tuple[str, str], int] = {}
         for record in portfolio_records:
             frame = pd.DataFrame(record.get("return_series", []))
-            if frame.empty:
+            if frame.empty or not {"timestamp", "net_return"} <= set(frame.columns):
                 continue
             frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce", utc=True)
+            frame = frame.dropna(subset=["timestamp"])
             start_utc = pd.to_datetime(start, utc=True)
             end_utc = pd.to_datetime(end, utc=True)
-            frame = frame.loc[frame["timestamp"].between(start_utc, end_utc, inclusive="both")]
+            full_frame = frame.sort_values("timestamp")
+            frame = full_frame.loc[full_frame["timestamp"].between(start_utc, end_utc, inclusive="both")]
             if frame.empty:
                 continue
-            metrics = record.get("performance", {})
-            selected_return = float((1.0 + pd.to_numeric(frame["net_return"], errors="coerce").dropna()).prod() - 1.0)
-            model = (
-                frame["forecast_model"].dropna().iloc[0]
-                if "forecast_model" in frame and frame["forecast_model"].notna().any()
-                else record.get("configuration", {}).get("model", "model provenance unavailable")
+
+            metrics = record.get("performance", {}) or {}
+            configured_model = record.get("configuration", {}).get("model")
+            series_models = (
+                sorted(set(frame["forecast_model"].dropna().astype(str)))
+                if "forecast_model" in frame else []
             )
+            if len(series_models) == 1:
+                model = series_models[0]
+            elif len(series_models) > 1:
+                model = "mixed model provenance"
+            else:
+                model = configured_model or "model provenance unavailable"
+            provenance_note = ""
+            if configured_model and series_models and (
+                len(series_models) != 1 or series_models[0] != str(configured_model)
+            ):
+                provenance_note = f"; WARNING configuration model={configured_model} differs from return-series provenance"
+            strategy = str(record.get("strategy", "strategy unavailable"))
+            model_strategy_counts[(model, strategy)] = model_strategy_counts.get((model, strategy), 0) + 1
+
+            full_compound = metrics.get("sampled_observation_compound_return")
+            full_drawdown = metrics.get("sampled_observation_max_drawdown")
+            if full_compound is None:
+                full_compound = metrics.get("sampled_net_compound_return")
+            window_compound, window_drawdown = _sample_path_metrics(frame["net_return"])
+            gaps = full_frame["timestamp"].sort_values().diff().dropna().dt.total_seconds() / 3600.0
+            median_gap = float(gaps.median()) if not gaps.empty else None
+            gap_label = f"; median saved-observation gap={median_gap:.3g}h" if median_gap is not None else ""
             run_label = f", run_id={record['run_id']}" if record.get("run_id") else ""
             lines.append(
-                f"- {record['strategy']} ({model}{run_label}): "
-                f"{len(frame)} observations; stored full-run net return={metrics.get('net_pnl')}; "
-                f"stored full-run max drawdown={metrics.get('max_drawdown')}; "
-                f"selected-period net return={selected_return:.8g}"
+                f"- {strategy} ({model}{run_label}): {len(frame)} selected observations; "
+                f"full-run sampled-observation compound return={full_compound}; "
+                f"full-run sampled-observation max drawdown={full_drawdown}; "
+                f"report-window sampled-observation compound return={window_compound}; "
+                f"report-window sampled-observation max drawdown={window_drawdown}"
+                f"{gap_label}{provenance_note}"
+            )
+
+        if portfolio_records:
+            lines.insert(
+                0,
+                f"Completed portfolio records matched: {len(portfolio_records)}. "
+                "Each record is attributed using forecast_model in its saved return series, "
+                "with configuration.model used only as a fallback."
+            )
+            for (model, strategy), count in sorted(model_strategy_counts.items()):
+                lines.append(f"  Attribution check: {model} / {strategy}: {count} run(s).")
+            lines.append(
+                "Performance values are sampled-observation path statistics, not continuous hourly-period returns or drawdowns. "
+                "The engine suppresses conventional total return and max drawdown when observation timestamps are irregular; "
+                "the sampled equivalents above compound only the saved observations and must not be interpreted as intervening-hour performance."
             )
         sections.append(ReportSection(
             title="Portfolio results",
@@ -216,10 +378,13 @@ def _build_sections(request: ReportRequest, start: pd.Timestamp, end: pd.Timesta
     sections.append(ReportSection(
         title="Interpretation and limitations",
         content=(
-            "This report summarizes persisted outputs only. It does not infer that a model is superior, "
-            "does not convert missing results into zero, and does not claim statistical or economic "
-            "significance unless the corresponding experiment evidence explicitly reports it. "
-            "Portfolio and stress statistics are historical sample results, not guarantees of future performance."
+            "This report summarizes persisted outputs and distinguishes continuous-period statistics from sampled-observation path statistics. "
+            "Irregularly spaced portfolio returns are not annualized or presented as continuous hourly performance. "
+            "VaR coverage, exception-independence and conditional-coverage tests are calculated from saved risk forecasts; "
+            "finite-sample exact coverage inference is used when fewer than five exceptions are expected. "
+            "ES calibration is descriptive, not a standalone formal ES test. The report does not infer model superiority "
+            "or economic significance without supporting evidence. Portfolio and stress statistics are historical sample results, "
+            "not guarantees of future performance."
         ),
         metrics={},
     ))
