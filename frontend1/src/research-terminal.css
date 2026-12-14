@@ -558,3 +558,23 @@ table { width: 100%; border-collapse: collapse; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Explicitly flatten legacy decorative surfaces; keep the interface data-first. */
+.overview-hero-visual, .reports-hero, .experiment-card, :root[data-theme="dark"] .experiment-card {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  border-radius: 9px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+.reports-hero::before { display: none !important; content: none !important; }
+.brand-mark, .profile-avatar { background: var(--accent) !important; color: #fff !important; }
+.dataset-skeleton-row span {
+  background: var(--bg-subtle) !important;
+  background-image: none !important;
+  animation: avf-pulse 1.5s ease-in-out infinite;
+}
+.visual-grid, :root[data-theme="dark"] .visual-grid {
+  background-color: var(--bg-subtle) !important;
+  background-image: none !important;
+  border-color: var(--border) !important;
+}
