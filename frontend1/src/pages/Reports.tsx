@@ -137,7 +137,7 @@ export default function Reports() {
         if (!active) return;
         const loaded: ReportRecord[] = responses.map((response) => {
           const configuration = response.sections.find((section) => section.title === "Research configuration")?.content ?? "";
-          const windowMatch = configuration.match(/Requested evaluation period:\\s*(.+?)\\s+through\\s+(.+?)(?:\\n|$)/);
+          const windowMatch = configuration.match(/Requested evaluation period:\s*(.+?)\s+through\s+(.+?)(?:\n|$)/);
           const toLocalInput = (value?: string) => {
             if (!value) return "";
             const date = new Date(value);
