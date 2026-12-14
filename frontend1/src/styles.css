@@ -10509,3 +10509,84 @@ tr:hover td { background: var(--surface-hover); }
   cursor: wait;
   opacity: .65;
 }
+
+
+/* Model Confidence Set — compact, responsive result hierarchy */
+.experiment-mcs-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 14px;
+}
+.experiment-mcs-stats > .experiment-mcs-stat {
+  min-height: 82px;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 15px;
+  border-color: var(--border);
+  background: var(--surface);
+}
+.experiment-mcs-stats .experiment-mcs-stat span {
+  font-size: 9px;
+  line-height: 1.4;
+  letter-spacing: .035em;
+}
+.experiment-mcs-stats .experiment-mcs-stat strong {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.experiment-mcs-retained {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+}
+.experiment-mcs-retained-label {
+  flex: 0 0 auto;
+  padding-top: 4px;
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.experiment-mcs-model-list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.experiment-mcs-model-list > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 9px;
+  color: var(--text-primary);
+  border: 1px solid var(--accent-border);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.experiment-mcs-model-list > .experiment-mcs-empty {
+  color: var(--text-muted);
+  border-color: var(--border);
+  background: var(--surface);
+}
+.experiment-mcs-note {
+  margin: 9px 0 0;
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .experiment-mcs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .experiment-mcs-stats { grid-template-columns: 1fr; }
+  .experiment-mcs-retained { flex-direction: column; gap: 8px; }
+}
