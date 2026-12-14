@@ -55,6 +55,7 @@ def _report_response(record: dict[str, Any]) -> ReportResponse:
         generated_at=record["generated_at"],
         sections=record["sections"],
         status=record["status"],
+        request=record.get("request"),
     )
 
 
@@ -501,6 +502,7 @@ def create_report(request: ReportRequest) -> ReportResponse:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "sections": [],
         "status": "requested",
+        "request": request.model_dump(mode="json"),
     }
     try:
         storage.save_report(record)
@@ -546,6 +548,7 @@ def run_report(request: ReportRequest) -> ReportRunResponse:
         "generated_at": generated_at.isoformat(),
         "sections": [section.model_dump() for section in sections],
         "status": "completed",
+        "request": request.model_dump(mode="json"),
     }
     storage.upsert_report(record)
     return ReportRunResponse(
