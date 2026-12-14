@@ -152,7 +152,6 @@ function parseReportSection(title: string, content: string): ParsedReportSection
   if (title === "VaR backtesting and risk forecast evaluation") {
     const rows: string[][] = [];
     const diagnostics: string[] = [];
-    let currentRow: string[] | null = null;
     let currentLabel = "";
     const recordPattern = /^-\s*([^/\r\n]+?)\s*\/\s*([A-Z0-9]+)\s*\/\s*(VaR\d+):\s*(\d+)\/(\d+)\s+exceptions\s+\(([^;]+);\s*expected\s+([^)]+)\);\s*(.*)$/;
     for (const line of lines) {
@@ -163,21 +162,17 @@ function parseReportSection(title: string, content: string): ParsedReportSection
         const exact = detail.match(/exact binomial p=([0-9.eE+-]+)/i)?.[1];
         const independence = detail.match(/Christoffersen independence p=([0-9.eE+-]+)/i)?.[1];
         const conditional = detail.match(/conditional-coverage p=([0-9.eE+-]+)/i)?.[1];
-        const quantile = detail.match(/VaR quantile score=([0-9.eE+-]+)/i)?.[1];
         currentLabel = model.trim() + " / " + asset + " / " + level;
-        currentRow = [
+        const currentRow = [
           model.trim(), asset, level, exceptions + "/" + observations,
           observedRate.trim(), expectedRate.trim(),
           kupiec ? formatValue(Number(kupiec), 5) : "N/A",
           independence ? formatValue(Number(independence), 5) : "N/A",
           conditional ? formatValue(Number(conditional), 5) : "N/A",
-          quantile ? formatValue(Number(quantile), 8) : "N/A",
         ];
         rows.push(currentRow);
         if (exact) diagnostics.push(currentLabel + ": exact binomial p=" + formatValue(Number(exact), 5) + ".");
-      } else if (currentRow) {
-        const quantile = line.match(/VaR quantile score=([0-9.eE+-]+)/i)?.[1];
-        if (quantile) currentRow[9] = formatValue(Number(quantile), 8);
+      } else if (currentLabel) {
         const transitions = line.match(/exception transitions\s+(n01=\d+,\s*n11=\d+)/i)?.[1];
         if (transitions) diagnostics.push(currentLabel + ": " + transitions + ".");
         const coverage = line.match(/coverage p=([0-9.eE+-]+)/i)?.[1];
@@ -187,7 +182,7 @@ function parseReportSection(title: string, content: string): ParsedReportSection
     }
     if (rows.length) return {
       kind: "table",
-      headers: ["Model", "Asset", "Level", "Exceptions", "Observed rate", "Expected rate", "Kupiec p", "Independence p", "Conditional p", "Quantile score ↓"],
+      headers: ["Model", "Asset", "Level", "Exceptions", "Observed rate", "Expected rate", "Kupiec p", "Independence p", "Conditional p"],
       rows,
       notes: diagnostics,
     };
