@@ -361,13 +361,21 @@ export default function ExperimentResults({ experimentName, result }: Props) {
       {mcs && (
         <div className="experiment-results-section">
           <h3>Model Confidence Set</h3>
-          <div className="experiment-results-stats">
-            <div><span>Confidence level</span><strong>{((mcs.confidence_level ?? 0.9) * 100).toFixed(0)}%</strong></div>
-            <div><span>Bootstrap p-value</span><strong>{typeof mcs.p_value === "number" ? mcs.p_value.toFixed(4) : "—"}</strong></div>
-            <div><span>Included models</span><strong>{mcs.included_models?.length ?? 0}</strong></div>
-            <div><span>Eliminated models</span><strong>{(mcs.eliminated_models?.length ?? 0)}</strong></div>
+          <div className="experiment-results-stats experiment-mcs-stats">
+            <div className="experiment-mcs-stat"><span>Confidence level</span><strong>{((mcs.confidence_level ?? 0.9) * 100).toFixed(0)}%</strong></div>
+            <div className="experiment-mcs-stat"><span>Bootstrap p-value</span><strong>{typeof mcs.p_value === "number" ? mcs.p_value.toFixed(4) : "—"}</strong></div>
+            <div className="experiment-mcs-stat"><span>Included models</span><strong>{mcs.included_models?.length ?? 0}</strong></div>
+            <div className="experiment-mcs-stat"><span>Eliminated models</span><strong>{mcs.eliminated_models?.length ?? 0}</strong></div>
           </div>
-          <p className="experiment-section-help">Retained: {(mcs.included_models ?? []).join(", ") || "Not reported"}. Retention means the procedure did not eliminate a model; it does not prove the models are equivalent.</p>
+          <div className="experiment-mcs-retained">
+            <span className="experiment-mcs-retained-label">Retained models</span>
+            <div className="experiment-mcs-model-list">
+              {(mcs.included_models ?? []).length
+                ? mcs.included_models!.map((model) => <span key={model}>{model}</span>)
+                : <span className="experiment-mcs-empty">Not reported</span>}
+            </div>
+          </div>
+          <p className="experiment-section-help experiment-mcs-note">Retention means the procedure did not eliminate a model; it does not prove the retained models are equivalent.</p>
         </div>
       )}
 
