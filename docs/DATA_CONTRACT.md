@@ -1,76 +1,119 @@
-# Data contract and ingestion policy
+# Market Data Contract and Ingestion
 
-## Canonical observation schema
+This document defines the canonical observation schema and the currently documented ingestion behavior in AVF-TRPDE. Its purpose is to make the boundary between source data, normalized research data, and validation explicit.
 
-The current research pipeline uses these required columns:
+## 1. Canonical observation schema
 
-| Column | Meaning | Rule |
+The research pipeline uses the following canonical fields.
+
+| Field | Meaning | Validation expectation |
 |---|---|---|
-| timestamp | Observation time | Parseable timestamp; normalize consistently |
-| asset_id | Instrument identifier | Non-empty; normalized to uppercase |
-| open | Opening price | Numeric and positive |
-| high | High price | Numeric, positive and not below open/close/low |
-| low | Low price | Numeric, positive and not above open/close |
-| close | Closing price | Numeric and positive |
-| volume | Traded volume | Numeric and non-negative |
+| timestamp | Observation time | Must be parseable and normalized consistently. |
+| asset_id | Instrument identifier | Must be non-empty; normalized to uppercase. |
+| open | Opening price | Numeric and positive. |
+| high | High price | Numeric, positive, and not below open, close, or low. |
+| low | Low price | Numeric, positive, and not above open or close. |
+| close | Closing price | Numeric and positive. |
+| volume | Traded volume | Numeric and non-negative. |
 
-The pair asset_id + timestamp must be unique. Rows are sorted deterministically before research execution.
+The combination of asset_id and timestamp must be unique. Rows are sorted deterministically before research execution.
 
-## Current supported ingestion
+Example canonical CSV:
 
-- Canonical CSV and Parquet uploads through POST /datasets/upload must use the canonical column names.
-- Raw Binance Vision spot kline CSV uploads are also supported by selecting source_format=binance_vision_spot_klines and supplying the symbol. The adapter validates the 12-column headerless layout, detects millisecond versus microsecond epoch timestamps by magnitude, and rejects unsupported/ambiguous units.
-- For Binance input, the original bytes are stored unchanged under data/raw using their SHA-256 fingerprint. A metadata sidecar records the source filename, symbol, timestamp unit, source columns and adapter version. A separate canonical CSV is stored under data/uploads using the same fingerprint; the research resolver loads this derived artifact.
-- The current upload API validates required canonical fields and basic OHLCV integrity.
-- Twelve Data loading exists in the backend and requires its provider configuration.
-- Daily bars are not a substitute for intraday bars when constructing intraday realized-volatility targets. The current research resolver may require a matching intraday dataset for daily price inputs.
+    timestamp,asset_id,open,high,low,close,volume
+    2025-01-02T09:15:00Z,BTCUSDT,93500,93600,93400,93550,12.5
 
-Metadata registration through POST /datasets stores a dataset description. It does not upload a file, download market observations or prove that a data source is accessible. POST /datasets/validate currently compares registered metadata fields; it does not re-read or independently validate the stored file. File-level checks occur during upload and research-time resolution.
+## 2. Supported ingestion paths
 
-## Binance Vision adapter coverage
+### Canonical CSV and Parquet
 
-The current adapter supports Binance Vision spot kline CSV files, which are headerless and commonly contain 12 source fields:
+Canonical CSV and Parquet files uploaded through POST /datasets/upload must provide the canonical field names listed above.
 
-1. open time;
-2. open;
-3. high;
-4. low;
-5. close;
-6. base-asset volume;
-7. close time;
-8. quote-asset volume;
-9. number of trades;
-10. taker-buy base-asset volume;
-11. taker-buy quote-asset volume;
-12. ignore/reserved field.
+The upload pipeline validates required fields and basic OHLCV integrity. Research-time resolution applies the relevant dataset checks before the observations are used by an experiment.
 
-Select the Binance Vision spot kline format in the dataset upload interface and provide the instrument symbol. Do not edit the original CSV or discard fields manually as a workaround. The original bytes are preserved; only the derived research artifact is reduced to the seven canonical fields.
+### Binance Vision Spot klines
 
-The adapter's supported behavior is:
+Raw Binance Vision Spot kline CSV files are supported through the dedicated source format:
 
-1. retain the exact uploaded/downloaded source bytes as an immutable raw artifact;
-2. calculate and persist a SHA-256 checksum for the raw artifact;
-3. parse the documented 12-column layout without guessing headers;
-4. handle timestamp units explicitly (milliseconds versus microseconds) and reject ambiguous values;
-5. map open time, OHLC and base-asset volume into the canonical schema;
-6. retain close time, quote volume, trade count and taker-buy fields in source metadata or a linked raw/derived artifact;
-7. record symbol, market type, interval, retrieval source, retrieval time, source filename and adapter version;
-8. validate ordering, duplicates, missing values, price ranges and volume;
-9. produce a derived canonical artifact without changing the raw file;
-10. provide tests using known source rows and edge cases.
+- Select source_format=binance_vision_spot_klines.
+- Supply the instrument symbol.
+- Upload the original Binance Vision file without manually editing or reshaping it.
 
-Additional Binance formats (for example futures klines or alternate export layouts) are not implied to be supported. Add separate explicit adapters and fixtures before claiming support.
+The adapter validates the documented 12-column headerless layout, detects millisecond versus microsecond epoch timestamps by magnitude, and rejects unsupported or ambiguous timestamp units.
 
-## Data-quality reporting
+The source layout contains:
 
-Ingestion should report, not silently hide:
+1. Open time.
+2. Open.
+3. High.
+4. Low.
+5. Close.
+6. Base-asset volume.
+7. Close time.
+8. Quote-asset volume.
+9. Number of trades.
+10. Taker-buy base-asset volume.
+11. Taker-buy quote-asset volume.
+12. Ignore/reserved field.
 
-- source row count and accepted row count;
-- missing and unparsable timestamps;
-- duplicate asset/timestamp observations;
-- non-numeric and non-finite OHLCV values;
-- invalid OHLC ranges and negative volume;
-- gaps in the expected sampling interval;
-- timezone and timestamp-unit assumptions.
+The adapter maps open time, OHLC, and base-asset volume into the seven-field canonical schema. The remaining source fields are retained in source metadata or a linked raw/derived artifact rather than being silently treated as canonical model inputs.
 
-Any exclusion or repair must be explicit, deterministic and reproducible.
+The documented storage flow is:
+
+1. Preserve the exact uploaded or downloaded source bytes as a raw artifact.
+2. Calculate and persist a SHA-256 checksum for the raw artifact.
+3. Parse the documented 12-column layout without guessing or adding headers.
+4. Interpret timestamp units explicitly and reject ambiguous values.
+5. Map the relevant source fields to the canonical schema.
+6. Record symbol, market type, interval, retrieval source, retrieval time, source filename, and adapter version.
+7. Validate ordering, duplicates, missing values, price ranges, and volume.
+8. Write a derived canonical artifact without modifying the raw source.
+9. Exercise the adapter with known source rows and edge-case tests.
+
+The original source is stored under data/raw and the derived canonical CSV under data/uploads, using the source fingerprint. A metadata sidecar records source and adapter details; the research resolver loads the derived artifact.
+
+Support for Binance Vision Spot klines does not imply support for futures klines or other export layouts. Those formats require their own explicit adapters and tests.
+
+### Twelve Data
+
+A Twelve Data loader exists in the backend and requires the relevant provider configuration. Availability of the loader does not mean credentials are configured in every deployment.
+
+## 3. Registration, upload, and validation are different operations
+
+These API operations have distinct responsibilities:
+
+| Operation | Responsibility | What it does not establish |
+|---|---|---|
+| POST /datasets | Registers dataset metadata. | Does not upload a file, download observations, or prove source accessibility. |
+| POST /datasets/upload | Accepts and validates an uploaded data file. | A successful upload alone does not establish that every research assumption is satisfied. |
+| POST /datasets/validate | Compares registered metadata fields in the current implementation. | Does not independently re-read and validate the stored file. |
+| Research-time resolution | Resolves the stored dataset artifact for an experiment and applies relevant checks. | Does not remove the need to inspect the dataset quality report and evaluation assumptions. |
+
+File-level checks occur during upload and research-time resolution. Do not describe metadata registration as data ingestion or metadata comparison as full file validation.
+
+## 4. Data-quality reporting
+
+Data-quality results should make the following conditions visible:
+
+- Source row count and accepted row count.
+- Missing or unparsable timestamps.
+- Duplicate asset/timestamp observations.
+- Non-numeric and non-finite OHLCV values.
+- Invalid OHLC relationships and negative volume.
+- Gaps relative to the expected sampling interval.
+- Timezone and timestamp-unit assumptions.
+- Any excluded or repaired observations and the policy used.
+
+Exclusions and repairs must be explicit, deterministic, and reproducible. Invalid observations must not be silently discarded or changed to make a dataset fit the research pipeline.
+
+## 5. Research integrity requirements
+
+- Preserve raw source files and identify them by checksum.
+- Use source-specific adapters to map external formats into the canonical schema.
+- Retain source metadata and provenance.
+- Do not treat daily bars as interchangeable with intraday bars when constructing intraday realized-volatility targets.
+- Do not infer continuous sampling from a dataset's declared frequency; inspect timestamp gaps.
+- Keep synthetic test fixtures clearly separated from empirical market data.
+- Apply chronological evaluation and ensure that features and estimates use only information available at the forecast origin.
+
+The data contract is a research-integrity boundary: it makes data transformations traceable and helps prevent ingestion assumptions from becoming hidden modeling assumptions.
