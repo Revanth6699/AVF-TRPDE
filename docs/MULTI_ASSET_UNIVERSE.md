@@ -1,8 +1,10 @@
-# Multi-asset hourly universe
+# Multi-Asset Binance Spot Hourly Universe
 
-## What this workflow builds
+This document describes the GitHub Actions workflow used to build the five-asset Binance Spot hourly dataset for AVF-TRPDE research.
 
-The GitHub Actions workflow **Build multi-asset hourly universe** downloads Binance Vision Spot monthly 1-hour klines for:
+## 1. Universe definition
+
+The workflow named **Build multi-asset hourly universe** downloads Binance Vision Spot monthly one-hour kline archives for:
 
 - BTCUSDT
 - ETHUSDT
@@ -10,31 +12,58 @@ The GitHub Actions workflow **Build multi-asset hourly universe** downloads Bina
 - SOLUSDT
 - XRPUSDT
 
-It validates a common UTC hourly index, duplicate-free asset/timestamp keys, OHLCV relationships, and at least 1,095 days of common history by default. The default start date is 2023-04-01 because the March 2023 monthly archives contain an incomplete hourly observation for all five symbols. Starting after that month preserves a continuous hourly series without filling or imputing missing bars. Any later missing archive, missing asset, or synchronization failure stops the build.
+The default start date is 1 April 2023. The workflow validates a common UTC hourly index, unique asset/timestamp keys, OHLCV relationships, and at least 1,095 days of common history by default.
 
-## Build without a local checkout
+The March 2023 monthly archives contain an incomplete hourly observation for all five symbols. The default start date therefore begins after that month rather than filling or imputing missing bars. A missing later archive, missing asset, or synchronization failure causes the build to fail.
+
+## 2. Build the dataset with GitHub Actions
+
+A local checkout is not required to run the workflow.
 
 1. Open the repository's **Actions** tab.
 2. Select **Build multi-asset hourly universe**.
-3. Choose **Run workflow**. Keep the default start date (`2023-04-01`) and minimum history (`1095` days) unless the research scope has explicitly changed.
-4. Wait for the run to complete successfully.
-5. Download the `binance-spot-1h-multi-asset` artifact from that run and extract the Parquet file.
+3. Select **Run workflow**.
+4. Keep the default start date (2023-04-01) and minimum history (1095 days) unless the research scope has explicitly changed.
+5. Wait for the workflow to finish successfully.
+6. Download the binance-spot-1h-multi-asset artifact from that run and extract the Parquet file.
 
-The workflow fails if the generated Parquet exceeds the deployed dataset upload endpoint's 25 MB limit.
+The workflow fails if the generated Parquet file exceeds the deployed dataset upload endpoint's 25 MB limit.
 
-## Register the dataset in AVF-TRPDE
+## 3. Register the generated dataset
 
-Open the production AVF-TRPDE Datasets page and upload the extracted file using:
+Open the deployed AVF-TRPDE Datasets page and upload the extracted Parquet file using the following settings:
 
-- Dataset name: `binance-spot-1h-multi-asset-2023-present`
-- Input format: **Canonical OHLCV CSV/Parquet**
-- Frequency: **Hourly (1h)**
-- Upload access token: the existing Render dataset upload token
+| Setting | Value |
+|---|---|
+| Dataset name | binance-spot-1h-multi-asset-2023-present |
+| Input format | Canonical OHLCV CSV/Parquet |
+| Frequency | Hourly (1h) |
+| Upload destination | Configured private Supabase Storage bucket |
+| Upload credential | Existing Render dataset upload token |
 
-The dataset page uploads the file to the configured private Supabase Storage bucket and registers metadata. Do not use metadata-only registration.
+Use the file-upload workflow, not metadata-only registration. The upload and metadata registration steps are separate responsibilities.
 
-## Research gate
+## 4. Research-readiness gate
 
-Do not start multi-asset experiments until the registered dataset shows all five assets and the expected row count/date range. Run the dataset quality assessment first. The strict synchronization validator in the builder is the authoritative gate; a successful upload alone does not prove that the data has no hourly gaps.
+Do not start a multi-asset experiment until the registered dataset has been checked for:
 
-The workflow artifact is retained for three days. Supabase Storage is the durable copy after successful upload; the GitHub artifact is only a temporary transfer.
+- All five expected assets.
+- Expected row count and date range.
+- A common UTC timestamp index.
+- Unique asset/timestamp pairs.
+- Valid OHLCV relationships.
+- Missing or unexpected hourly observations.
+
+Run the dataset quality assessment before model execution. A successful upload confirms that the file was accepted; it does not independently prove that the data is complete or suitable for a particular research target.
+
+The builder's strict synchronization validation is the authoritative gate for the dataset it produces. Research-time quality checks remain necessary after upload.
+
+## 5. Artifact retention and storage
+
+The GitHub Actions artifact is retained for three days and serves as a temporary transfer. Supabase Storage is the durable copy after a successful upload.
+
+The generated artifact, uploaded dataset, and registered metadata should be treated as separate stages in the data workflow. Record the workflow run and dataset identity when documenting a research experiment so the source can be traced.
+
+## 6. Interpretation note
+
+The documented benchmark report in this repository records a median timestamp gap of approximately 61 hours for the dataset used in that report. Do not assume that a dataset is a complete uninterrupted hourly series merely because its nominal frequency is hourly or because a build workflow exists. Inspect the actual dataset and its quality output for the run being analyzed.
