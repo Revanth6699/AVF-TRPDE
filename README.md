@@ -2,234 +2,238 @@
 
 **Adaptive Volatility Forecasting, Tail-Risk & Portfolio Decision Engine**
 
-AVF-TRPDE is a quantitative-finance research application for studying market volatility, forecasting risk, evaluating portfolio strategies, and generating reproducible research reports. It combines a Python/FastAPI research backend with a React/TypeScript dashboard.
+AVF-TRPDE is an end-to-end quantitative-finance research platform for evaluating how volatility forecasts can inform market-risk measurement and portfolio decisions. It brings market-data ingestion, statistical and machine-learning models, out-of-sample evaluation, tail-risk analysis, portfolio research, and stress testing into one reproducible workflow.
 
-> **Research prototype only.** This project does not execute live trades, provide investment advice, or guarantee forecast accuracy or portfolio returns.
+The central research question is:
 
-**Live application:** https://avf-trpde.vercel.app/  
-**API documentation:** https://avf-trpde-backend.onrender.com/docs  
-**Repository:** https://github.com/Revanth6699/AVF-TRPDE
+> **Can volatility models produce useful out-of-sample risk estimates, and how do those estimates affect portfolio decisions under explicit constraints and transaction costs?**
 
-## Screenshot
+The project is designed to make that question testable—not to claim that a model can predict markets or guarantee investment performance.
 
-![AVF-TRPDE overview dashboard](Results/Overview.png)
+<p align="left">
+  <a href="https://avf-trpde.vercel.app/">Live research interface</a> ·
+  <a href="https://avf-trpde-backend.onrender.com/docs">REST API documentation</a> ·
+  <a href="https://github.com/Revanth6699/AVF-TRPDE">Source code</a>
+</p>
 
-See the [research results and model evaluation](Results/results.md) for benchmark metrics, model comparisons, tail-risk estimates, portfolio coverage and stress-testing notes.
+> **Research prototype.** AVF-TRPDE does not execute live trades, provide investment advice, or guarantee forecast accuracy, risk protection, or portfolio returns.
 
-## What does it do?
+## Project at a glance
 
-The platform provides an end-to-end workflow for quantitative volatility and portfolio research:
-
-| Area | What it does |
+| Component | Research responsibility |
 |---|---|
-| **Overview** | Summarizes the research workspace and recent activity. |
-| **Datasets** | Registers and ingests market OHLCV data, with validation and data-quality checks. |
-| **Experiments** | Runs volatility research using EWMA, GJR-GARCH, XGBoost and Regime-XGBoost. |
-| **Forecasts** | Compares out-of-sample volatility forecasts using MAE, RMSE and QLIKE. |
-| **Risk engine** | Estimates Value at Risk (VaR) and Expected Shortfall (ES), and evaluates VaR exceptions with statistical backtests. |
-| **Portfolios** | Evaluates portfolio strategies with exposure constraints, turnover and transaction-cost assumptions. |
-| **Stress testing** | Applies hypothetical market shocks to examine portfolio sensitivity. |
-| **Reports** | Brings experiment, forecast, risk and portfolio results together in research reports. |
+| Market-data pipeline | Ingests CSV, Parquet, Binance Vision Spot kline data, and configured Twelve Data inputs; validates and maps observations to a canonical OHLCV schema. |
+| Volatility research | Compares EWMA, GJR-GARCH, XGBoost, and Regime-XGBoost. |
+| Forecast evaluation | Uses chronological out-of-sample evaluation and MAE, RMSE, and QLIKE loss measures. |
+| Tail-risk engine | Produces Value at Risk (VaR) and Expected Shortfall (ES) estimates and includes statistical VaR backtesting functionality. |
+| Portfolio engine | Evaluates portfolio strategies with exposure constraints, turnover, and transaction-cost assumptions. |
+| Stress testing | Applies defined hypothetical shocks to examine portfolio sensitivity. |
+| Research reports | Consolidates experiment, forecast, risk, portfolio, and stress-test outputs. |
 
-### Research workflow
+## Research workflow
 
-1. Prepare and upload market data.
-2. Validate the dataset and inspect its quality report.
-3. Configure and run a chronological volatility experiment.
-4. Compare model forecasts on out-of-sample observations.
-5. Evaluate tail-risk estimates and VaR backtests.
-6. Run portfolio analysis with explicit strategy and cost assumptions.
-7. Inspect stress scenarios and generate a research report.
+1. **Ingest market observations.** Upload canonical CSV or Parquet data, or use the supported Binance Vision Spot kline adapter.
+2. **Validate the data.** Check schema, timestamps, OHLCV relationships, duplicates, missing values, and other quality conditions.
+3. **Configure an experiment.** Select the dataset, assets, models, and evaluation settings.
+4. **Generate volatility forecasts.** Run statistical baselines and feature-based machine-learning models.
+5. **Evaluate forecasts out of sample.** Compare forecast errors and loss functions on chronological evaluation observations.
+6. **Estimate tail risk.** Calculate VaR and ES and inspect available exception/backtesting diagnostics.
+7. **Evaluate portfolio decisions.** Apply strategy rules, position constraints, turnover, and transaction-cost assumptions.
+8. **Run stress scenarios and report results.** Inspect scenario sensitivity and consolidate the research outputs.
 
-### Models and evaluation
+## Models and quantitative methods
 
-- **Volatility models:** EWMA, GJR-GARCH, XGBoost and Regime-XGBoost.
-- **Forecast metrics:** Mean Absolute Error (MAE), Root Mean Squared Error (RMSE) and Quasi-Likelihood (QLIKE).
-- **Tail-risk measures:** VaR at configurable confidence levels and Expected Shortfall.
-- **Backtesting:** Kupiec coverage and Christoffersen independence/conditional-coverage diagnostics where supported by the evaluation run.
-- **Portfolio analysis:** Strategy comparisons with position, turnover and transaction-cost constraints.
+### Volatility forecasting
 
-Model names indicate implemented research methods; they do not imply that one model is consistently superior. Results depend on the selected dataset, evaluation window and configuration.
+| Model | Method | Purpose |
+|---|---|---|
+| EWMA | Exponentially Weighted Moving Average | Statistical baseline that gives more weight to recent observations. |
+| GJR-GARCH | Asymmetric GARCH | Models volatility clustering and asymmetric responses to shocks. |
+| XGBoost | Gradient-boosted decision trees | Learns nonlinear relationships from engineered market features. |
+| Regime-XGBoost | XGBoost with regime information | Incorporates market-regime context into the feature-based forecast. |
 
-## Evaluated market data and research coverage
+### Forecast evaluation
 
-The main documented empirical benchmark uses **Binance Spot hourly OHLCV market data** across five cryptocurrency pairs:
+- **MAE:** average absolute forecast error.
+- **RMSE:** forecast error measure that penalizes larger errors more heavily.
+- **QLIKE:** loss function used to evaluate volatility forecasts.
+- **Model Confidence Set (MCS):** statistical comparison procedure used in the documented benchmark.
 
-| Dataset | Instruments | Frequency | Observation records | UTC date range |
-|---|---:|---:|---:|---|
-| Binance Spot Multi-Asset Hourly 2023-2026 | BNBUSDT, BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT (5 assets) | 1 hour | **160,800 rows** | 2023-04-01 00:00 to 2026-11-30 23:00 |
+### Tail risk and portfolio research
 
-The source observations contain timestamped open, high, low, close and volume values for each asset. The benchmark's registered full research report records the following evaluation coverage:
+- **VaR:** estimated loss threshold at a selected confidence level.
+- **Expected Shortfall:** expected loss conditional on exceeding the VaR threshold.
+- **Kupiec coverage test:** evaluates unconditional VaR exception frequency.
+- **Christoffersen diagnostics:** evaluate exception independence and conditional coverage.
+- **Portfolio evaluation:** examines strategy outputs under explicit position, turnover, and transaction-cost assumptions.
+- **Stress testing:** evaluates portfolio sensitivity to hypothetical shocks.
 
-| Research component | Recorded coverage |
+The presence of a method in the application does not imply that every run has complete empirical validation. Interpret results using the dataset, evaluation window, configuration, and available diagnostics for that run.
+
+## Demonstrated benchmark
+
+The repository includes a documented multi-asset hourly benchmark using Binance Spot OHLCV observations for BNBUSDT, BTCUSDT, ETHUSDT, SOLUSDT, and XRPUSDT.
+
+| Benchmark detail | Recorded value |
 |---|---:|
-| Out-of-sample volatility forecasts | **2,475 observations per model**, across 5 assets |
-| Tail-risk evaluation | **1,225 observations per model** |
-| Portfolio analysis | **16 model-strategy records** |
-| Stress testing | **5 valid scenarios for each of 4 strategies** |
+| Dataset | Binance Spot Multi-Asset Hourly 2023–2026 |
+| Assets | 5 cryptocurrency pairs |
+| Raw observations | 160,800 rows |
+| Forecast evaluation | 2,475 observations per model |
+| Tail-risk evaluation | 1,225 observations per model |
+| Portfolio records | 16 model-strategy records |
+| Stress testing | 5 scenarios per strategy across 4 strategies |
 
-These counts describe different stages of the workflow and must not be added together as if they were unique market-data rows. The 160,800 figure is the raw dataset row count; forecast and risk counts are evaluation observations, while portfolio and stress counts refer to saved analysis records/scenarios.
+### Forecast result
 
-**Coverage caveats:** the saved hourly experiment was found to have a median timestamp gap of approximately 61 hours, so the hourly label does not mean every asset has a complete, uninterrupted hourly series. The 16 portfolio records also contain an uneven model-strategy combination set (one duplicate and one missing combination). Portfolio return and maximum-drawdown values were not available in that full-run report. These limitations should be considered when interpreting the results; the counts are coverage documentation, not evidence that the models are accurate or profitable.
+The chart below is included as visual evidence from the repository's recorded forecast output.
+
+![AVF-TRPDE forecast result](Results/forecast.png)
+
+In the documented benchmark, Regime-XGBoost recorded the lowest aggregate MAE (0.002950) and RMSE (0.005318) among the four compared models. GJR-GARCH recorded the most negative numerical QLIKE value (-9.2499). The QLIKE ranking therefore differs from the MAE/RMSE ranking.
+
+The Model Confidence Set retained EWMA and GJR-GARCH for all five assets. The QLIKE difference between XGBoost and Regime-XGBoost was not statistically significant at the 5% level for any of the five assets. These results describe this benchmark only; they do not establish that one model will perform best in other periods or markets.
+
+See [Results/results.md](Results/results.md) for the complete reported metrics, evaluation details, and limitations.
+
+### Benchmark interpretation and limitations
+
+The saved report identifies a median timestamp gap of approximately 61 hours in the dataset described as hourly. This means the source should not be interpreted as a complete uninterrupted hourly sequence for every asset. The saved portfolio set also contains a duplicate model-strategy record and a missing combination, and it does not provide usable net-return or maximum-drawdown values. The report therefore makes no portfolio outperformance claim and does not present a complete VaR backtesting conclusion.
+
+These caveats matter: the project distinguishes implemented functionality, automated software checks, and empirical evidence rather than treating them as interchangeable.
 
 ## Technology stack
 
-- **Frontend:** React, TypeScript, Vite, React Router, Recharts
-- **Backend:** Python 3.11+, FastAPI, Pydantic
-- **Research and ML:** NumPy, Pandas, SciPy, Statsmodels, arch, scikit-learn, XGBoost, hmmlearn
-- **Data and storage:** DuckDB, PyArrow, CSV, Parquet, Supabase
-- **Testing:** Pytest, HTTPX, frontend lint and production-build checks
+| Layer | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, React Router, Recharts |
+| Backend and API | Python, FastAPI, Pydantic |
+| Quantitative research | NumPy, Pandas, SciPy, Statsmodels, arch |
+| Machine learning | scikit-learn, XGBoost, hmmlearn |
+| Data and storage | DuckDB, PyArrow, CSV, Parquet, Supabase |
+| Testing | Pytest, HTTPX, frontend linting and production-build checks |
+| Automation | GitHub Actions |
 
-## How to run it
+## Architecture
+
+The application separates the user interface, API layer, data pipeline, research methods, and persistence concerns.
+
+- The **React/TypeScript frontend** provides the research workspace for datasets, experiments, forecasts, risk, portfolios, stress testing, and reports.
+- The **FastAPI backend** exposes versioned API routes and coordinates data, experiment, forecast, risk, and portfolio operations.
+- The **data layer** handles supported source formats, canonical observations, validation, and dataset quality.
+- The **research layer** contains feature engineering, volatility models, forecast evaluation, and statistical comparisons.
+- The **portfolio and risk layers** apply risk estimates, strategy rules, constraints, and cost assumptions.
+- **Supabase and DuckDB-related components** support application data and research storage workflows.
+
+## Run locally
 
 ### Prerequisites
 
 - Python 3.11 or newer
-- Node.js compatible with the Vite version in `frontend1/package.json`
-- npm
+- Node.js and npm compatible with the Vite project
 - Git
 
 ### 1. Clone the repository
 
-```bash
-git clone https://github.com/Revanth6699/AVF-TRPDE.git
-cd AVF-TRPDE
-```
+    git clone https://github.com/Revanth6699/AVF-TRPDE.git
+    cd AVF-TRPDE
 
-### 2. Configure and start the backend
+### 2. Set up the backend
 
 Create and activate a virtual environment.
 
 **Windows PowerShell**
 
-```powershell
-python -m venv .venv
-.venv\\Scripts\\Activate.ps1
-```
+    python -m venv .venv
+    .venv\Scripts\Activate.ps1
 
-**macOS / Linux**
+**macOS/Linux**
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
+    python3 -m venv .venv
+    source .venv/bin/activate
 
-Install Python dependencies:
+Install dependencies:
 
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
+    python -m pip install --upgrade pip
+    pip install -r requirements.txt
 
-Create a local environment file from the example:
+Create the local environment file:
 
 **Windows PowerShell**
 
-```powershell
-Copy-Item .env.example .env
-```
+    Copy-Item .env.example .env
 
-**macOS / Linux**
+**macOS/Linux**
 
-```bash
-cp .env.example .env
-```
+    cp .env.example .env
 
-Set only the credentials required by the integrations you intend to use. Supabase configuration, when used, belongs on the backend:
+Add credentials only for integrations you intend to use. For example, Supabase settings belong on the backend:
 
-```dotenv
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-```
+    SUPABASE_URL=
+    SUPABASE_SERVICE_ROLE_KEY=
 
-A Twelve Data API key is needed only when using that provider. Never put server-side credentials in frontend variables, commit them to Git, or share them publicly.
+A Twelve Data API key is required only when using that provider. Do not commit secrets or expose server-side credentials through frontend environment variables.
 
 Start the API from the repository root:
 
-```bash
-uvicorn backend.app.main:app --reload
-```
+    uvicorn backend.app.main:app --reload
 
-Backend API: http://localhost:8000  
-Interactive API docs: http://localhost:8000/docs
+The backend is available at http://localhost:8000 and its interactive API documentation at http://localhost:8000/docs.
 
-### 3. Configure and start the frontend
+### 3. Set up the frontend
 
 Open a second terminal:
 
-```bash
-cd frontend1
-npm ci
-```
+    cd frontend1
+    npm ci
 
-Create the frontend environment file.
+Create the frontend environment file from the example:
 
 **Windows PowerShell**
 
-```powershell
-Copy-Item .env.example .env.local
-```
+    Copy-Item .env.example .env.local
 
-**macOS / Linux**
+**macOS/Linux**
 
-```bash
-cp .env.example .env.local
-```
+    cp .env.example .env.local
 
-Set the backend URL in `frontend1/.env.local`:
+Set the backend URL in frontend1/.env.local:
 
-```dotenv
-VITE_API_BASE_URL=http://localhost:8000
-```
+    VITE_API_BASE_URL=http://localhost:8000
 
-Start the Vite development server:
+Start the frontend:
 
-```bash
-npm run dev
-```
+    npm run dev
 
-Open the local URL printed by Vite (normally http://localhost:5173).
+Open the local URL printed by Vite, normally http://localhost:5173.
 
 ### 4. Run checks
 
-From the repository root, with the Python virtual environment active:
+From the repository root, with the Python environment active:
 
-```bash
-pytest
-```
+    pytest
 
-From `frontend1`:
+From the frontend1 directory:
 
-```bash
-npm run lint
-npm run build
-```
+    npm run lint
+    npm run build
 
-## Data format
+## Data contract
 
-For canonical CSV or Parquet uploads, use these columns:
+Canonical CSV and Parquet uploads use the following fields:
 
-```csv
-timestamp,asset_id,open,high,low,close,volume
-2025-01-02T09:15:00Z,BTCUSDT,93500,93600,93400,93550,12.5
-```
+    timestamp,asset_id,open,high,low,close,volume
+    2025-01-02T09:15:00Z,BTCUSDT,93500,93600,93400,93550,12.5
 
-- Timestamps must be parseable and consistently represented.
-- `asset_id` identifies the instrument.
-- OHLCV fields must be numeric and pass price/volume validation.
-- Each `asset_id` + `timestamp` pair must be unique.
-- Raw Binance Vision spot-kline CSVs are supported through the dedicated Binance Vision input format; provide the symbol and do not manually reshape the source file.
+The asset/timestamp pair must be unique. Timestamps must be parseable, OHLCV fields numeric, prices positive, high/low relationships valid, and volume non-negative. Raw Binance Vision Spot kline files use the dedicated source format and symbol input; they should not be manually reshaped before upload.
 
-Read [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md) for ingestion details and [docs/PROJECT_SCOPE.md](docs/PROJECT_SCOPE.md) for project boundaries.
+See [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md) for the ingestion contract and [docs/MULTI_ASSET_UNIVERSE.md](docs/MULTI_ASSET_UNIVERSE.md) for the documented multi-asset data workflow.
 
-## Important limitations
+## Project boundaries
 
-- This is a research and educational system, not a broker or live-trading platform.
-- Historical backtests do not predict or guarantee future performance.
-- Time-series evaluation must respect chronological train/test boundaries to avoid look-ahead leakage.
-- Synthetic test fixtures verify software behavior; they are not empirical market evidence.
-- The current deployed free hosting setup does not guarantee durable persistence for backend local files across service restarts or redeployments.
-- Results should not be described as validated unless the underlying dataset, evaluation setup and outputs have been checked.
+AVF-TRPDE is a research and engineering project. It is not a broker, trading system, or investment product. Historical results do not predict future performance. Synthetic fixtures support software testing and must not be presented as empirical market evidence. The current free hosting configuration does not guarantee that backend-local files persist across restarts or redeployments.
+
+The project prioritizes reliable data handling, chronological evaluation, transparent metrics, and reproducible research over adding commercial product features.
 
 ## Author
 
